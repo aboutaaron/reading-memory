@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assign, tick, status } from './lib/dev-manager.mjs';
-import { command, git, openDatabase, rootFor, getAttempt, getState, saveState, saveAttempt, processIdentity, validateContract } from './lib/dev-state.mjs';
+import { command, git, openDatabase, rootFor, getAttempt, getState, saveState, saveAttempt, processIdentity, validateContract, verifyGithubOrigin } from './lib/dev-state.mjs';
 
 function fixture(t, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'dev-run-test-'));
@@ -15,6 +15,19 @@ function fixture(t, options = {}) {
   mkdirSync(repo); git(repo, 'init', '-b', 'main'); git(repo, 'config', 'user.email', 'fixture@example.invalid'); git(repo, 'config', 'user.name', 'Fixture');
   writeFileSync(join(repo, 'target.txt'), '0\n'); git(repo, 'add', '.'); git(repo, 'commit', '-m', 'base');
   git(dir, 'init', '--bare', remote); git(repo, 'remote', 'add', 'origin', remote); git(repo, 'push', '-u', 'origin', 'main');
+  // Git config still resolves its effective real-format URLs. Replace only the
+  // network transport with an inert SSH fixture backed by a temporary bare repo.
+  const ssh = join(dir, 'fixture-ssh');
+  writeFileSync(ssh, `#!${process.execPath}
+    import { spawnSync } from 'node:child_process';
+    const [host, operation] = process.argv.slice(2);
+    if (host !== 'git@github.com') process.exit(2);
+    if (operation !== "git-upload-pack '/fixture/repo.git'" && operation !== "git-receive-pack '/fixture/repo.git'") process.exit(2);
+    const result = spawnSync(operation.split(' ')[0], [${JSON.stringify(remote)}], { stdio: 'inherit' });
+    process.exit(result.status ?? 2);`, { mode: 0o700 });
+  git(repo, 'config', 'core.sshCommand', ssh);
+  git(repo, 'config', 'ssh.variant', 'simple');
+  git(repo, 'remote', 'set-url', 'origin', 'ssh://git@github.com/fixture/repo.git');
   const launches = join(dir, 'launches.jsonl'), pr = join(dir, 'pr.json'), creates = join(dir, 'creates');
   const codex = join(dir, 'codex-fixture');
   writeFileSync(codex, `#!${process.execPath}\nimport fs from 'node:fs';\nimport {execFileSync} from 'node:child_process';
@@ -30,6 +43,7 @@ function fixture(t, options = {}) {
   writeFileSync(gh, `#!${process.execPath}\nimport fs from 'node:fs';
     import {execFileSync} from 'node:child_process';
     const args=process.argv.slice(2),file=${JSON.stringify(pr)};
+    if(args[args.indexOf('--repo')+1]!=='github.com/fixture/repo')process.exit(2);
     if(args[1]==='list'&&process.env.DEV_RUN_KIND==='publish')await new Promise(r=>setTimeout(r,${options.publishDelay ?? 0}));
     let pr=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):null;
     if(args[1]==='list')console.log(JSON.stringify(pr?[pr]:[]));
@@ -43,7 +57,7 @@ function fixture(t, options = {}) {
     else process.exit(2);`, { mode: 0o700 });
   const contract = { version: 1, id: `trial-${Math.random().toString(36).slice(2, 10)}`, approved: true, objective: 'Improve fixture target', acceptance: ['Target is reviewed and tested'], constraints: ['No corpus access'], scope: ['target.txt'], repository: repo, github: 'fixture/repo', base: 'main', tests: [[process.execPath, '-e', 'if(!["1","2"].includes(require("fs").readFileSync("target.txt","utf8").trim()))process.exit(1)']], authority: { push: true, pull_request: true }, required_checks: ['fixture-ci'], budgets: { attempts: 12, wall_seconds: 300, worker_seconds: 30, tokens: 10000 }, codex, gh };
   t.after(() => { rmSync(dir, { recursive: true, force: true }); });
-  return { dir, repo, root, contract, launches, pr, creates };
+  return { dir, repo, remote, root, contract, launches, pr, creates };
 }
 async function until(run, predicate, maximum = 250) {
   for (let n = 0; n < maximum; n++) {
@@ -261,4 +275,91 @@ test('scope checks permit exact nested new files and require both sides of stage
       assert.ok(git(started.worktree, 'ls-tree', '-r', '--name-only', collected.candidate).includes('nested/new file.mjs'));
     }
   }
+});
+
+test('approved repository is the sole resolved fetch and push destination', async t => {
+  const f = fixture(t);
+  assert.doesNotThrow(() => verifyGithubOrigin(f.repo, 'Fixture/Repo'));
+  git(f.repo, 'config', '--add', 'remote.origin.pushurl', 'git@github.com:fixture/repo.git');
+  assert.doesNotThrow(() => verifyGithubOrigin(f.repo, 'fixture/repo'));
+  git(f.repo, 'config', '--add', 'remote.origin.pushurl', 'https://github.com/fixture/repo');
+  assert.throws(() => verifyGithubOrigin(f.repo, 'fixture/repo'), /uniquely match/);
+  git(f.repo, 'config', '--unset-all', 'remote.origin.pushurl');
+  git(f.repo, 'config', 'url.https://github.com/fixture/unapproved.pushInsteadOf', 'ssh://git@github.com/fixture/repo.git');
+  assert.throws(() => verifyGithubOrigin(f.repo, 'fixture/repo'), /uniquely match/);
+});
+
+test('publication fails closed when the checkout destination does not match the contract', { timeout: 30000 }, async t => {
+  const f = fixture(t);
+  const s = await assign(f.contract, f.root);
+  await until(s.run_dir, x => x.phase === 'publishing');
+  git(f.repo, 'remote', 'set-url', '--push', 'origin', 'ssh://git@github.com/fixture/unapproved.git');
+  const stop = await until(s.run_dir, x => x.control === 'blocked');
+  assert.match(stop.blocker, /publish attempt failed/);
+  assert.match(readFileSync(join(attempt(s.run_dir, stop.attempts.at(-1)).directory, 'private.log'), 'utf8'), /approved GitHub repository/);
+  assert.equal(existsSync(f.creates), false);
+  assert.equal(git(f.remote, 'branch', '--list', s.branch), '');
+});
+
+test('pausing releases an unclaimed reservation across runs; a late claimant cannot act', { timeout: 30000 }, async t => {
+  const f = fixture(t, { slow: 1700 });
+  const first = await assign(f.contract, f.root);
+  const second = await assign({ ...f.contract, id: first.id + '-second' }, f.root);
+  git(f.repo, 'worktree', 'add', '-b', first.branch, first.worktree, first.base_commit);
+  const old = first.id + '-001-implement';
+  mutate(first.run_dir, (s, db) => {
+    s.phase = 'implementing';
+    s.attempt = old;
+    s.attempts = [old];
+    saveAttempt(db, { id: old, run_id: s.id, kind: 'implement', status: 'reserved' });
+  });
+  const paused = await tick(first.run_dir, 'pause');
+  assert.equal(paused.attempt, null);
+  assert.equal(attempt(first.run_dir, old).status, 'released');
+  command(process.execPath, [resolve('scripts/lib/dev-supervisor.mjs'), first.run_dir, old]);
+  assert.equal(existsSync(f.launches), false);
+  const running = await tick(second.run_dir);
+  assert.ok(running.attempt);
+  const resumed = await tick(first.run_dir, 'resume');
+  assert.equal(resumed.attempt, null);
+  assert.match(resumed.next_action, /waiting for shared worker slot/);
+  await finishedAttempt(second.run_dir, running.attempt);
+  const replacement = await tick(first.run_dir);
+  assert.equal(replacement.attempt, first.id + '-002-implement');
+  await finishedAttempt(first.run_dir, replacement.attempt);
+  assert.ok(!readFileSync(f.launches, 'utf8').includes(old), 'the released worker never starts');
+});
+
+test('assignment retries a partially initialized ledger once without losing recorded evidence', async t => {
+  const f = fixture(t);
+  const dir = join(f.root, 'development', f.contract.id);
+  const inputs = { task_id: f.contract.id, objective: f.contract.objective };
+  mkdirSync(dir, { recursive: true });
+  const prior = JSON.stringify({ run_id: f.contract.id, workflow: 'development', created_at: '2026-11-29T11:00:00Z', inputs });
+  writeFileSync(join(dir, 'inputs.json'), prior);
+  writeFileSync(join(dir, 'events.jsonl'), '');
+  const file = join(f.dir, 'contract.json');
+  writeFileSync(file, JSON.stringify(f.contract));
+  for (let i = 0; i < 2; i++) {
+    const result = JSON.parse(command(process.execPath, [resolve('scripts/dev-run.mjs'), 'assign', '--contract', file, '--root', f.root]));
+    assert.equal(result.state.phase, 'assigned');
+  }
+  assert.equal(readFileSync(join(dir, 'inputs.json'), 'utf8'), prior);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'outputs.json'), 'utf8')).status, 'active');
+  const events = readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(events.map(e => e.kind), ['run_started', 'custom:dev-transition']);
+  assert.equal(events[0].ts, '2026-11-29T11:00:00Z');
+  assert.ok(existsSync(join(dir, 'contract.json')));
+  assert.ok(existsSync(join(dir, 'run.md')));
+});
+
+test('assignment refuses a conflicting startup ledger instead of rewriting it', async t => {
+  const f = fixture(t);
+  const dir = join(f.root, 'development', f.contract.id);
+  mkdirSync(dir, { recursive: true });
+  const prior = JSON.stringify({ run_id: f.contract.id, workflow: 'development', created_at: '2026-11-29T11:00:00Z', inputs: { task_id: f.contract.id, objective: 'A different objective' } });
+  writeFileSync(join(dir, 'inputs.json'), prior);
+  await assert.rejects(assign(f.contract, f.root), /does not match unfinished initialization/);
+  assert.equal(readFileSync(join(dir, 'inputs.json'), 'utf8'), prior);
+  assert.equal(existsSync(join(dir, 'events.jsonl')), false);
 });

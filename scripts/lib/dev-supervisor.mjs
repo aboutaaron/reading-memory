@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { openSync, closeSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { openDatabase, getAttempt, getState, saveAttempt, rootFor, processIdentity, atomicJson, git } from './dev-state.mjs';
+import { openDatabase, getAttempt, getState, saveAttempt, rootFor, processIdentity, atomicJson, git, verifyGithubOrigin } from './dev-state.mjs';
 
 const [run, id] = process.argv.slice(2);
 const db = openDatabase(rootFor(run));
@@ -59,13 +59,15 @@ try {
     if (git(a.cwd, 'rev-parse', 'HEAD') !== a.candidate || git(a.cwd, 'status', '--porcelain')) throw new Error('tests changed candidate worktree');
     result = { ok: true, candidate: a.candidate };
   } else if (a.kind === 'publish') {
+    verifyGithubOrigin(a.cwd, a.github);
     const gh = a.gh ?? 'gh';
     const call = args => checked(gh, args);
-    const prs = JSON.parse(await call(['pr', 'list', '--repo', a.github, '--head', a.branch, '--state', 'all', '--json', 'url,state,body,headRefOid']));
+    const prs = JSON.parse(await call(['pr', 'list', '--repo', `github.com/${a.github}`, '--head', a.branch, '--state', 'all', '--json', 'url,state,body,headRefOid']));
     if (prs.length > 1 || prs.some(p => !p.body.includes(a.marker) || p.state !== 'OPEN')) throw new Error('PR branch identity conflict');
     const remote = (await checked('git', ['ls-remote', '--heads', 'origin', `refs/heads/${a.branch}`])).split(/\s/)[0];
     if (remote && remote !== a.candidate && !prs.length) throw new Error('Remote branch exists without a matching owned PR');
     // Initial push is replay-safe only at the same exact commit. Never force-push.
+    verifyGithubOrigin(a.cwd, a.github);
     await checked('git', ['push', 'origin', `${a.candidate}:refs/heads/${a.branch}`]);
     let url = prs[0]?.url;
     if (!url) {
@@ -73,15 +75,15 @@ try {
       db.exec('BEGIN IMMEDIATE'); a.create_attempted = true; saveAttempt(db, a); db.exec('COMMIT');
       const bodyFile = join(a.directory, 'pr-body.md');
       writeFileSync(bodyFile, `${a.marker}\n\n${a.objective}\n\nManaged run: \`${a.run_id}\`. Independent review and acceptance tests passed for \`${a.candidate}\`.\n\n${a.acceptance.map(x => `- ${x}`).join('\n')}\n`, { mode: 0o600 });
-      url = await call(['pr', 'create', '--repo', a.github, '--base', a.base, '--head', a.branch, '--draft', '--title', a.objective.slice(0, 120), '--body-file', bodyFile]);
+      url = await call(['pr', 'create', '--repo', `github.com/${a.github}`, '--base', a.base, '--head', a.branch, '--draft', '--title', a.objective.slice(0, 120), '--body-file', bodyFile]);
     }
     result = { ok: true, url };
   } else if (a.kind === 'ready') {
-    const current = JSON.parse(await checked(a.gh ?? 'gh', ['pr', 'view', a.url, '--repo', a.github, '--json', 'headRefOid,body,state,statusCheckRollup,isDraft']));
+    const current = JSON.parse(await checked(a.gh ?? 'gh', ['pr', 'view', a.url, '--repo', `github.com/${a.github}`, '--json', 'headRefOid,body,state,statusCheckRollup,isDraft']));
     if (current.headRefOid !== a.candidate || current.state !== 'OPEN' || !current.body.includes(a.marker)) throw new Error('Remote PR identity drifted');
     const checks = a.required_checks.map(name => current.statusCheckRollup.find(c => (c.name ?? c.context) === name));
     if (checks.some(c => !c || (c.status && c.status !== 'COMPLETED') || (c.conclusion ?? c.state) !== 'SUCCESS')) throw new Error('Final required CI gates are not successful');
-    await checked(a.gh ?? 'gh', ['pr', 'ready', a.url, '--repo', a.github]);
+    await checked(a.gh ?? 'gh', ['pr', 'ready', a.url, '--repo', `github.com/${a.github}`]);
     result = { ok: true };
   } else {
     const schema = { type: 'object', additionalProperties: false, required: ['summary', 'candidate', 'approved', 'findings'], properties: { summary: { type: 'string' }, candidate: { type: 'string' }, approved: { type: 'boolean' }, findings: { type: 'array', items: { type: 'string' } } } };
@@ -95,7 +97,12 @@ try {
     if (a.kind === 'review' && (structured.candidate !== a.candidate || git(a.cwd, 'rev-parse', 'HEAD') !== a.candidate || git(a.cwd, 'status', '--porcelain'))) throw new Error('review does not correspond to unchanged candidate');
     result = { ok: true, structured };
   }
-} catch { result = { ok: false, reason: timedOut ? 'worker deadline exceeded' : 'attempt failed; inspect private.log' }; }
+} catch (error) {
+  // Keep arbitrary CLI errors private; the configured destination itself may contain credentials.
+  const originBlocked = error.message === 'Git origin does not uniquely match the approved GitHub repository for fetch and push';
+  if (originBlocked) writeFileSync(log, error.message + '\n');
+  result = { ok: false, reason: timedOut ? 'worker deadline exceeded' : 'attempt failed; inspect private.log' };
+}
 clearTimeout(timer);
 closeSync(log);
 let tokens = 0;

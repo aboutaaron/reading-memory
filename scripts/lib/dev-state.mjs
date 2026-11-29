@@ -14,6 +14,22 @@ export function command(exe, args, cwd, options = {}) {
   return execFileSync(exe, args, { cwd, encoding: 'utf8', timeout: 30_000, maxBuffer: 4 * 1024 * 1024, ...options }).trimEnd();
 }
 export function git(cwd, ...args) { return command('git', args, cwd); }
+// Accept only GitHub’s usual HTTPS and SSH repository URLs, not arbitrary
+// transport helpers or aliases. Compare canonical owner/repo case-insensitively.
+function githubRepository(url) {
+  const match = /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([\w.-]+)\/([\w.-]+)$/i.exec(url);
+  if (!match) return null;
+  return `${match[1]}/${match[2].replace(/\.git$/i, '')}`.toLowerCase();
+}
+export function verifyGithubOrigin(cwd, github) {
+  const expected = github.toLowerCase();
+  const fetch = git(cwd, 'remote', 'get-url', '--all', 'origin').split('\n');
+  const push = git(cwd, 'remote', 'get-url', '--push', '--all', 'origin').split('\n');
+  if (fetch.length !== 1 || push.length !== 1 ||
+      githubRepository(fetch[0]) !== expected || githubRepository(push[0]) !== expected) {
+    throw new Error('Git origin does not uniquely match the approved GitHub repository for fetch and push');
+  }
+}
 export function openDatabase(root) {
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const file = join(root, 'coordination.sqlite');

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createRunLedger, appendRunEvent, defaultRunRoot } from './run-ledger.mjs';
@@ -28,17 +29,31 @@ export async function assign(contract, root = defaultRunRoot()) {
       if (JSON.stringify(state.contract) !== JSON.stringify(c)) throw new Error('Task id is already assigned with a different contract');
       db.exec('COMMIT'); return state;
     }
-    if (!existsSync(run)) await createRunLedger({ root, workflow: 'development', runId: c.id, inputs: { task_id: c.id, objective: c.objective } });
+    // A crash can leave an uncommitted directory or contract. Recover only a
+    // ledger still at initialization, and never overwrite a conflicting contract.
+    const contractFile = join(run, 'contract.json');
+    let runStat, contractStat;
+    try { runStat = lstatSync(run); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (runStat && !runStat.isDirectory()) throw new Error('Run ledger directory is unsafe');
+    try { contractStat = lstatSync(contractFile); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (contractStat && (!contractStat.isFile() || !isDeepStrictEqual(readJson(contractFile), c))) {
+      throw new Error('Uncommitted assignment has a different or unsafe contract');
+    }
+    if (!runStat) {
+      mkdirSync(run, { recursive: true, mode: 0o700 });
+      atomicJson(contractFile, c);
+    }
+    await createRunLedger({ root, workflow: 'development', runId: c.id, inputs: { task_id: c.id, objective: c.objective }, resumeInitialization: true });
+    if (runStat && !contractStat) atomicJson(contractFile, c);
     const state = { id: c.id, run_dir: run, contract: c, base_commit: baseCommit, branch: `codex/dev-${c.id}`, worktree: join(run, 'worktree'), created_at: new Date().toISOString(), deadline: Date.now() + c.budgets.wall_seconds * 1000, phase: 'assigned', control: 'active', next_action: 'create isolated worktree and dispatch implementation', attempt: null, attempts: [], tokens: 0, candidate: null, review: null, tests: null, pr: null, blocker: null, decisions: ['Only this explicitly approved contract may be executed; no backlog discovery.'] };
     saveState(db, state); db.exec('COMMIT');
-    atomicJson(join(run, 'contract.json'), c);
     return state;
   } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
   finally { db.close(); }
 }
 
 function prState(s) {
-  const list = JSON.parse(command(s.contract.gh ?? 'gh', ['pr', 'list', '--repo', s.contract.github, '--head', s.branch, '--state', 'all', '--json', 'url,state,body,headRefOid,isDraft,statusCheckRollup'], s.worktree));
+  const list = JSON.parse(command(s.contract.gh ?? 'gh', ['pr', 'list', '--repo', `github.com/${s.contract.github}`, '--head', s.branch, '--state', 'all', '--json', 'url,state,body,headRefOid,isDraft,statusCheckRollup'], s.worktree));
   if (list.length > 1 || list.some(p => !p.body.includes(marker(s)) || p.state !== 'OPEN')) throw new Error('PR identity conflict or PR no longer open');
   return list[0] ?? null;
 }
@@ -80,10 +95,25 @@ function prompt(s, kind) {
   const task = { objective: s.contract.objective, acceptance: s.contract.acceptance, scope: s.contract.scope, constraints: s.contract.constraints };
   return `You are the ${kind === 'review' ? 'independent reviewer' : 'implementation worker'} for explicitly approved development task ${s.id}.\n${JSON.stringify(task, null, 2)}\nRead AGENTS.md and ARCHITECTURE.md. Work only in the supplied worktree. Do not push, create PRs, commit, contact others, deploy, or read/write the private corpus. The manager owns all Git history and external actions. Tools runtime PATH=${process.env.PATH}.\n${kind === 'review' ? `Independently inspect git diff ${s.base_commit}..${s.candidate}, tests and acceptance. Do not edit any files. Return candidate exactly ${s.candidate}. Set approved true only with no actionable findings; report concrete findings requiring repair otherwise.` : `Implement the bounded task, including meaningful tests. Leave changes uncommitted. Acceptance commands: ${JSON.stringify(s.contract.tests)}. ${kind === 'repair' ? `Correct these review/test findings: ${JSON.stringify(s.feedback)}. Prior attempt artifacts: ${s.feedback_artifact ?? 'none'}.` : ''} Return summary and any remaining findings; candidate may be empty, approved false.`}\nYour structured final output is private operational data; never include secrets or corpus contents.`;
 }
+function releaseReservation(db, attempt) {
+  saveAttempt(db, { ...attempt, status: 'released', finished_at: new Date().toISOString() });
+}
 function reserve(db, s, kind) {
   if (s.attempts.length >= s.contract.budgets.attempts) { block(s, 'Attempt budget exhausted'); return null; }
   // One active worker across all runs in this operational root.
-  const active = db.prepare('SELECT record FROM attempts').all().map(row => JSON.parse(row.record)).find(a => a.run_id !== s.id && ['reserved', 'running'].includes(a.status));
+  const active = db.prepare(`
+    SELECT attempts.record, json_extract(runs.snapshot, '$.control') AS owner_control
+    FROM attempts LEFT JOIN runs ON runs.id = attempts.run_id WHERE attempts.run_id != ?
+  `).all(s.id).map(row => {
+    const a = JSON.parse(row.record);
+    // Also recover reservations orphaned by pauses written by older versions.
+    // A running attempt still owns the slot until it actually exits.
+    if (a.status === 'reserved' && row.owner_control === 'paused') {
+      releaseReservation(db, a);
+      return null;
+    }
+    return a;
+  }).find(a => a && ['reserved', 'running'].includes(a.status));
   if (active) { s.next_action = `waiting for shared worker slot (${active.run_id})`; return null; }
   if (kind === 'review') {
     assertCandidate(s);
@@ -109,6 +139,7 @@ function reconcileAttempt(db, s) {
   const a = getAttempt(db, s.attempt);
   if (!a) throw new Error('Missing durable attempt record');
   if (a.status === 'reserved') return a;
+  if (a.status === 'released') { s.attempt = null; s.next_action = `retry ${a.kind} when the shared worker slot is free`; return null; }
   if (a.status === 'running') {
     if (!processMatches(a)) {
       // A child may still be alive after its supervisor dies. Never replay it.
@@ -156,7 +187,11 @@ export async function tick(run, control) {
   try {
     s = getState(db, run);
     s.manager = { pid: process.pid, identity: processIdentity(process.pid), acquired_at: new Date().toISOString() };
-    if (control === 'pause' && !terminal.has(s.phase)) { s.control = 'paused'; s.next_action = 'paused; active worker may finish, no new actions'; }
+    if (control === 'pause' && !terminal.has(s.phase)) {
+      s.control = 'paused'; s.next_action = 'paused; active worker may finish, no new actions';
+      const a = s.attempt && getAttempt(db, s.attempt);
+      if (a?.status === 'reserved') { releaseReservation(db, a); s.attempt = null; }
+    }
     if (control === 'resume' && !terminal.has(s.phase)) { s.control = 'active'; s.blocker = null; }
     if (control === 'cancel' && !terminal.has(s.phase)) {
       const a = s.attempt && getAttempt(db, s.attempt);
@@ -226,20 +261,57 @@ export async function project(s) {
   }
   writeFileSync(join(s.run_dir, 'development.md'), `# Development run ${s.id}\n\nObjective: ${s.contract.objective}\n\n- Phase: ${s.phase}\n- Control: ${s.control}\n- Candidate: ${s.candidate ?? 'none'}\n- Worker: ${s.attempt ?? 'none'}\n- Next: ${s.next_action}\n- Blocker: ${s.blocker ?? 'none'}\n- PR: ${s.pr?.url ?? 'none'}\n\nCanonical state and append-only transition history: ../../coordination.sqlite\n`, { mode: 0o600 });
 }
+function attemptSummary(id, a) {
+  if (!a) return { id, status: 'missing' };
+  const summary = { id };
+  for (const key of ['kind', 'status', 'candidate', 'reserved_at', 'started_at', 'finished_at', 'session']) {
+    if (typeof a[key] === 'string') summary[key] = a[key];
+  }
+  if (typeof a.tokens === 'number' && Number.isFinite(a.tokens)) summary.tokens = a.tokens;
+  if (typeof a.result?.ok === 'boolean') summary.ok = a.result.ok;
+  if (typeof a.result?.structured?.approved === 'boolean') summary.approved = a.result.structured.approved;
+  return summary;
+}
 export function status(run) {
   const db = openDatabase(rootFor(run));
   try {
     const s = getState(db, resolve(run));
-    return { ...s, worker: s.attempt ? (() => { const a = getAttempt(db, s.attempt); return { id: a.id, kind: a.kind, status: a.status, pid: a.pid, alive: processMatches(a), session: a.session ?? null }; })() : null };
+    const ids = [...s.attempts];
+    if (s.attempt && !ids.includes(s.attempt)) ids.push(s.attempt);
+    const attempts = new Map(ids.map(id => [id, getAttempt(db, id)]));
+    const a = s.attempt ? attempts.get(s.attempt) : null;
+    const worker = s.attempt ? (a
+      ? { id: a.id, kind: a.kind, status: a.status, pid: a.pid, alive: processMatches(a), session: a.session ?? null }
+      : { id: s.attempt, status: 'missing', alive: false, session: null }) : null;
+    return { ...s, worker, attempt_summaries: ids.map(id => attemptSummary(id, attempts.get(id))) };
   } finally { db.close(); }
 }
-export async function runCli(argv) {
+function parseCli(argv) {
   const [verb, ...args] = argv;
-  const option = name => { const at = args.indexOf(name); if (at < 0) return undefined; if (!args[at + 1] || args[at + 1].startsWith('--')) throw new Error(`${name} needs a value`); return args[at + 1]; };
+  if (!['assign', 'status', 'tick', 'run', 'pause', 'resume', 'cancel'].includes(verb)) {
+    throw new Error('Usage: dev-run assign --contract FILE [--root ROOT] | status|tick|run|pause|resume|cancel --run DIR');
+  }
+  const allowed = verb === 'assign' ? ['--contract', '--root'] : ['--run'];
+  const options = new Map();
+  for (let i = 0; i < args.length; i += 2) {
+    const name = args[i];
+    if (!allowed.includes(name)) throw new Error(`${name.startsWith('-') ? 'Unknown option' : 'Unexpected positional argument'} for ${verb}: ${name}`);
+    if (options.has(name)) throw new Error(`Duplicate option: ${name}`);
+    const value = args[i + 1];
+    if (!value || value.startsWith('-')) throw new Error(`${name} needs a value`);
+    options.set(name, value);
+  }
+  const required = verb === 'assign' ? '--contract' : '--run';
+  if (!options.has(required)) throw new Error(`${required} is required`);
+  return { verb, options };
+}
+
+export async function runCli(argv) {
+  const { verb, options } = parseCli(argv);
   let state;
-  if (verb === 'assign') { const file = option('--contract'); if (!file) throw new Error('--contract is required'); state = await assign(readJson(file), option('--root')); await project(state); }
+  if (verb === 'assign') { const file = options.get('--contract'); state = await assign(readJson(file), options.get('--root')); await project(state); }
   else {
-    const run = option('--run'); if (!run) throw new Error('--run is required');
+    const run = options.get('--run');
     if (verb === 'status') state = status(run);
     else if (['tick', 'pause', 'resume', 'cancel'].includes(verb)) state = await tick(run, verb === 'tick' ? undefined : verb);
     else if (verb === 'run') {

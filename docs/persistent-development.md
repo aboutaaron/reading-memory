@@ -24,6 +24,8 @@ node scripts/dev-run.mjs resume --run /absolute/path/run
 node scripts/dev-run.mjs cancel --run /absolute/path/run
 ```
 
+The optional `--root ROOT` is accepted only by `assign`; all other commands require `--run DIR`. Options may appear in either order for assignment. Unknown verbs or flags, duplicate flags, extra positional arguments, wrong-command options, and missing or empty values are rejected before reading the contract or opening operational state, including when the run directory does not exist. A misspelled `--rooot` is an error and cannot fall back to the default root. Paths beginning with `-` must use an absolute path or a `./` prefix.
+
 `tick` is the bounded scheduling primitive. It reconciles recorded worker identities, Git state, and applicable GitHub state before taking the next step. A fresh process can invoke it without any prior chat. `run` repeatedly advances the same run. Pause prevents new work; cancellation stops the owned worker process group. Neither deletes worktrees or PRs.
 
 On macOS, use a canonical temporary-directory path for this repository's existing tests: `TMPDIR=/private/tmp npm test`. The system's `/var/folders` symlink spelling triggers pre-existing path-equality and script-entrypoint assertions.
@@ -38,7 +40,13 @@ A manager holds the root's SQLite write transaction for a bounded state transiti
 
 Status is versioned JSON (`{ok, state}`). It includes contract, task/branch/base identity, current phase and control, next action, blocker, candidate SHA, attempts, test/review/CI evidence, PR, observed tokens, and deadline. This is the notebook integration surface; no dashboard is introduced.
 
-The progression is assignment → implementation → acceptance tests → independent review → repair if needed → draft PR → named CI checks → review ready. `control` separately records active, paused, blocked, cancelling, or cancelled. A correction invalidates old test/review evidence. Required GitHub check names are explicit in the contract; missing, skipped, neutral, failed, pending, or wrong-commit checks cannot establish success. Local and remote Git state are reconciled before publication and readiness. Closed/foreign PRs and conflicting branches block progress. There is no merge or deployed state in this slice.
+`state.attempt_summaries` adds redacted evidence from authoritative SQLite attempt records in the durable `attempts` list order, including finished and released attempts. The current attempt is appended if absent from that list; runs with no attempts return `[]`. Each entry allowlists `id`, `kind`, `status`, and, when recorded, `candidate`, `reserved_at`, `started_at`, `finished_at`, `tokens` (observed usage), and `session` (worker session ID). Boolean `ok` comes from the attempt result and boolean `approved` from its structured worker result; these are attempt evidence, not a claim that all run gates passed. Missing historical optional fields are omitted, not inferred. Prompts, findings, arbitrary summary/reason text, artifact paths, and command arguments are excluded from this field. Existing status fields remain compatible and are not redacted by this addition.
+
+A referenced attempt without a durable record is represented as `{id, status: "missing"}` rather than completion evidence. If it is current, `worker` also reports `status: "missing"` and `alive: false`. Status inspection does not advance or repair the run.
+
+The progression is assignment → implementation → acceptance tests → independent review → repair if needed → draft PR → named CI checks → review ready. `control` separately records active, paused, blocked, cancelling, or cancelled. A correction invalidates old test/review evidence. Required GitHub check names are explicit in the contract; missing, skipped, neutral, failed, pending, or wrong-commit checks cannot establish success. Local and remote Git state are reconciled before publication and readiness. Publication requires both effective fetch and push URLs for `origin` to resolve uniquely to the approved `github.com/OWNER/REPO`, including any Git URL rewrites. Check with `git remote get-url --all origin` and `git remote get-url --push --all origin` before enabling publication. Closed/foreign PRs and conflicting branches block progress. There is no merge or deployed state in this slice.
+
+Pausing releases an unclaimed reservation without starting that worker; a running worker keeps the shared slot until it exits. Released attempt IDs remain in the ledger and count toward the attempt limit. A resumed run takes a fresh reservation only when the slot is free. If initial assignment was interrupted, re-run the same unmodified contract: the manager can restore missing startup artifacts without duplicating the initial event. Unexpected or conflicting existing evidence is not overwritten.
 
 ## Hermes integration
 
@@ -60,7 +68,7 @@ This is a local trusted-agent workflow, not an untrusted-code sandbox or a distr
 
 Exact dollar spend is unavailable through this CLI. The token budget is a post-attempt threshold: one in-flight Codex invocation can exceed the remaining tokens before usage is reported, and then no further worker may start. Worker wall time and attempt count are enforced separately. Do not describe this as a hard token or monetary ceiling. An uncertain external write is reconciled by identity and fails closed when its outcome cannot be established. Operators must inspect a durable blocker rather than deleting state to force replay.
 
-The first live trial and deterministic crash/retry tests are distinct evidence. Three live trials are required by the broader issue; one successful interrupted trial does not close #75. Neither local synthetic tests nor this development workflow establishes private-corpus extraction or analysis quality.
+The [three-trial evidence report](evidence/2026-12-06-orchestration-completion.md) combines the original PR-backed trial with two additional real-worker trials, including fresh-process recovery after SIGKILL. It also records a failed scope-limited trial separately. The newer trials stop at independently reviewed local results before publication; aggregate CI belongs to the completion PR. Deterministic crash/retry tests remain separate evidence. Neither synthetic tests nor this workflow establishes private-corpus extraction or analysis quality.
 
 ## Install a Hermes wakeup for one approved run
 

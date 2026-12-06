@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 export const RUN_LEDGER_EVENTS = [
   'run_started',
@@ -105,13 +106,15 @@ export async function createRunLedger({
   workflow,
   runId = generateRunId(workflow),
   inputs = {},
-  now = new Date()
+  now = new Date(),
+  resumeInitialization = false
 }) {
   assertWorkflow(workflow);
   assertRunId(runId);
   assertPlainRecord(inputs, 'inputs');
   assertNoRawContent(inputs, ['inputs']);
   const runDir = join(root, workflow, runId);
+  if (resumeInitialization) return initializeLedger({ runDir, workflow, runId, inputs, now });
   if (existsSync(runDir)) {
     throw new Error(`Run ledger already exists: ${runDir}`);
   }
@@ -135,6 +138,40 @@ export async function createRunLedger({
   await atomicWriteJson(join(runDir, 'outputs.json'), outputDocument);
   await writeFile(join(runDir, 'events.jsonl'), '', { flag: 'wx', mode: 0o600 });
   await appendRunEvent({ runDir, kind: 'run_started', payload: { inputs }, now });
+  return { run_dir: runDir, run_id: runId, workflow };
+}
+
+// The development manager serializes assignment per coordination root. Missing
+// initialization artifacts can be reconstructed; existing activity cannot.
+async function initializeLedger({ runDir, workflow, runId, inputs, now }) {
+  await mkdir(runDir, { recursive: true, mode: 0o700 });
+  if (!(await lstat(runDir)).isDirectory()) throw new Error('Run ledger directory is unsafe');
+  await assertLedgerFilesSafe(runDir);
+  const inputPath = join(runDir, 'inputs.json');
+  const outputPath = join(runDir, 'outputs.json');
+  const eventPath = join(runDir, 'events.jsonl');
+  const hasInput = existsSync(inputPath);
+  const input = hasInput ? await readJson(inputPath) : null;
+  const output = { run_id: runId, workflow, status: 'active', completed_at: null, summary: null };
+  const events = existsSync(eventPath) ? await readEvents(eventPath) : [];
+  const event = events[0];
+  if ((hasInput && (!input || input.run_id !== runId || input.workflow !== workflow ||
+                 !isDeepStrictEqual(input.inputs, inputs) || !Number.isFinite(Date.parse(input.created_at)))) ||
+      (existsSync(outputPath) && !isDeepStrictEqual(await readJson(outputPath), output)) ||
+      events.length > 1 || (events.length === 1 && (!event || event.kind !== 'run_started' ||
+        event.run_id !== runId || event.workflow !== workflow || !isDeepStrictEqual(event.payload, { inputs }) ||
+        !Number.isFinite(Date.parse(event.ts)) || typeof event.id !== 'string'))) {
+    throw new Error('Existing run ledger does not match unfinished initialization');
+  }
+  const timestamp = input?.created_at ?? event?.ts ?? now.toISOString();
+  if (!hasInput) await atomicWriteJson(inputPath, { run_id: runId, workflow, created_at: timestamp, inputs });
+  if (!existsSync(outputPath)) await atomicWriteJson(outputPath, output);
+  if (!events.length) {
+    const initial = { id: `evt_${randomUUID().replaceAll('-', '').slice(0, 20)}`,
+      ts: timestamp, kind: 'run_started', workflow, run_id: runId, payload: { inputs } };
+    await atomicWriteText(eventPath, JSON.stringify(initial) + '\n');
+  }
+  await refreshRunMarkdown(runDir);
   return { run_dir: runDir, run_id: runId, workflow };
 }
 
@@ -412,8 +449,12 @@ async function readJson(path) {
 }
 
 async function atomicWriteJson(path, value) {
+  await atomicWriteText(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+async function atomicWriteText(path, value) {
   const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  await writeFile(temp, value, { mode: 0o600, flag: 'wx' });
   await rename(temp, path);
 }
 

@@ -70,6 +70,54 @@ async function until(run, predicate, maximum = 250) {
 }
 function attempt(run, id) { const db = openDatabase(rootFor(run)); try { return getAttempt(db, id); } finally { db.close(); } }
 function mutate(run, fn) { const db = openDatabase(rootFor(run)); try { db.exec('BEGIN IMMEDIATE'); const s = getState(db, run); fn(s, db); saveState(db, s); db.exec('COMMIT'); return s; } finally { db.close(); } }
+
+test('status attempt summaries are empty before any reservation', async t => {
+  const f = fixture(t), s = await assign(f.contract, f.root);
+  const actual = status(s.run_dir);
+  assert.deepEqual(actual.attempt_summaries, []);
+  assert.deepEqual(actual.attempts, []);
+  assert.equal(actual.worker, null);
+});
+
+test('status attempt summaries use durable records in recorded order and redact private evidence', async t => {
+  const f = fixture(t), s = await assign(f.contract, f.root);
+  const sensitive = 'SENTINEL_PRIVATE_EVIDENCE';
+  const records = [
+    { id: 'z-finished', kind: 'review', status: 'finished', candidate: s.base_commit, reserved_at: '2026-12-01T00:00:00Z', started_at: '2026-12-01T00:00:01Z', finished_at: '2026-12-01T00:00:02Z', tokens: 17, session: 'worker-session', result: { ok: true, reason: sensitive, structured: { approved: false, summary: sensitive, findings: [sensitive], candidate: sensitive } } },
+    { id: 'b-released', kind: 'implement', status: 'released', finished_at: '2026-12-01T00:00:03Z' },
+    { id: 'a-reserved', kind: 'repair', status: 'reserved' },
+    { id: 'c-running', kind: 'implement', status: 'running', tokens: 0 },
+  ];
+  mutate(s.run_dir, (x, db) => {
+    x.attempts = records.map(a => a.id); x.attempt = 'c-running';
+    // Insert in a different order to ensure status follows the durable run order.
+    for (const a of [...records].reverse()) saveAttempt(db, { ...a, run_id: s.id, prompt: sensitive, summary: sensitive, findings: [sensitive], directory: sensitive, cwd: sensitive, args: [sensitive], tests: [[sensitive]] });
+  });
+  writeFileSync(join(s.run_dir, 'state.json'), JSON.stringify({ attempt_summaries: [sensitive] }));
+  const expected = [
+    { id: 'z-finished', kind: 'review', status: 'finished', candidate: s.base_commit, reserved_at: '2026-12-01T00:00:00Z', started_at: '2026-12-01T00:00:01Z', finished_at: '2026-12-01T00:00:02Z', tokens: 17, session: 'worker-session', ok: true, approved: false },
+    { id: 'b-released', kind: 'implement', status: 'released', finished_at: '2026-12-01T00:00:03Z' },
+    { id: 'a-reserved', kind: 'repair', status: 'reserved' },
+    { id: 'c-running', kind: 'implement', status: 'running', tokens: 0 },
+  ];
+  assert.deepEqual(status(s.run_dir).attempt_summaries, expected);
+  assert.equal(JSON.stringify(status(s.run_dir).attempt_summaries).includes(sensitive), false);
+  mutate(s.run_dir, (x, db) => {
+    saveAttempt(db, { ...records[3], run_id: s.id, status: 'finished', result: { ok: false, structured: { approved: sensitive } } });
+    x.attempt = null;
+  });
+  assert.deepEqual(status(s.run_dir).attempt_summaries.at(-1), { id: 'c-running', kind: 'implement', status: 'finished', tokens: 0, ok: false });
+});
+
+test('status attempt summaries report missing records without claiming completion', async t => {
+  const f = fixture(t), s = await assign(f.contract, f.root);
+  mutate(s.run_dir, x => { x.attempts = ['missing-old']; x.attempt = 'missing-current'; });
+  const actual = status(s.run_dir);
+  assert.deepEqual(actual.attempt_summaries, [{ id: 'missing-old', status: 'missing' }, { id: 'missing-current', status: 'missing' }]);
+  assert.equal(actual.worker.status, 'missing');
+  assert.equal(actual.worker.alive, false);
+  assert.equal(actual.phase, s.phase);
+});
 async function finishedAttempt(run, id, timeoutMs = 45000) {
   const db = openDatabase(rootFor(run));
   const deadline = performance.now() + timeoutMs;

@@ -261,11 +261,29 @@ export async function project(s) {
   }
   writeFileSync(join(s.run_dir, 'development.md'), `# Development run ${s.id}\n\nObjective: ${s.contract.objective}\n\n- Phase: ${s.phase}\n- Control: ${s.control}\n- Candidate: ${s.candidate ?? 'none'}\n- Worker: ${s.attempt ?? 'none'}\n- Next: ${s.next_action}\n- Blocker: ${s.blocker ?? 'none'}\n- PR: ${s.pr?.url ?? 'none'}\n\nCanonical state and append-only transition history: ../../coordination.sqlite\n`, { mode: 0o600 });
 }
+function attemptSummary(id, a) {
+  if (!a) return { id, status: 'missing' };
+  const summary = { id };
+  for (const key of ['kind', 'status', 'candidate', 'reserved_at', 'started_at', 'finished_at', 'session']) {
+    if (typeof a[key] === 'string') summary[key] = a[key];
+  }
+  if (typeof a.tokens === 'number' && Number.isFinite(a.tokens)) summary.tokens = a.tokens;
+  if (typeof a.result?.ok === 'boolean') summary.ok = a.result.ok;
+  if (typeof a.result?.structured?.approved === 'boolean') summary.approved = a.result.structured.approved;
+  return summary;
+}
 export function status(run) {
   const db = openDatabase(rootFor(run));
   try {
     const s = getState(db, resolve(run));
-    return { ...s, worker: s.attempt ? (() => { const a = getAttempt(db, s.attempt); return { id: a.id, kind: a.kind, status: a.status, pid: a.pid, alive: processMatches(a), session: a.session ?? null }; })() : null };
+    const ids = [...s.attempts];
+    if (s.attempt && !ids.includes(s.attempt)) ids.push(s.attempt);
+    const attempts = new Map(ids.map(id => [id, getAttempt(db, id)]));
+    const a = s.attempt ? attempts.get(s.attempt) : null;
+    const worker = s.attempt ? (a
+      ? { id: a.id, kind: a.kind, status: a.status, pid: a.pid, alive: processMatches(a), session: a.session ?? null }
+      : { id: s.attempt, status: 'missing', alive: false, session: null }) : null;
+    return { ...s, worker, attempt_summaries: ids.map(id => attemptSummary(id, attempts.get(id))) };
   } finally { db.close(); }
 }
 function parseCli(argv) {

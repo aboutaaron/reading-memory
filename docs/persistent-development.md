@@ -24,7 +24,7 @@ node scripts/dev-run.mjs resume --run /absolute/path/run
 node scripts/dev-run.mjs cancel --run /absolute/path/run
 ```
 
-The optional `--root ROOT` is accepted only by `assign`; all other commands require `--run DIR`. Options may appear in either order for assignment. Unknown verbs or flags, duplicate flags, extra positional arguments, wrong-command options, and missing or empty values are rejected before reading the contract or opening operational state. Paths beginning with `-` must use an absolute path or a `./` prefix.
+The optional `--root ROOT` is accepted only by `assign`; all other commands require `--run DIR`. Options may appear in either order for assignment. Unknown verbs or flags, duplicate flags, extra positional arguments, wrong-command options, and missing or empty values are rejected before reading the contract or opening operational state, including when the run directory does not exist. A misspelled `--rooot` is an error and cannot fall back to the default root. Paths beginning with `-` must use an absolute path or a `./` prefix.
 
 `tick` is the bounded scheduling primitive. It reconciles recorded worker identities, Git state, and applicable GitHub state before taking the next step. A fresh process can invoke it without any prior chat. `run` repeatedly advances the same run. Pause prevents new work; cancellation stops the owned worker process group. Neither deletes worktrees or PRs.
 

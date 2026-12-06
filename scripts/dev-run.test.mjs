@@ -147,6 +147,22 @@ test('CLI rejects malformed run commands without changing operational state', as
   }
 });
 
+test('CLI rejects malformed commands before opening a nonexistent run', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dev-run-cli-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const run = join(dir, 'runs', 'development', 'missing');
+  const before = snapshot(dir);
+  for (const verb of ['status', 'tick', 'run', 'pause', 'resume', 'cancel', 'bogus']) {
+    await t.test(verb, () => {
+      const result = cli([verb, '--run', run, '--rooot', dir], dir);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /Usage:|Unknown option/);
+      assert.doesNotMatch(result.stderr, /ENOENT|SQLITE|Unknown run/);
+      assert.deepEqual(snapshot(dir), before, 'invalid input must not create operational directories or a database');
+    });
+  }
+});
+
 test('CLI documented assignment and run forms still work', t => {
   const f = fixture(t); const file = join(f.dir, 'contract.json');
   writeFileSync(file, JSON.stringify(f.contract));

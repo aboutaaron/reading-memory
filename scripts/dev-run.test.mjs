@@ -1,10 +1,10 @@
 // These are simulated coding/GitHub adapters with real SQLite, Git and processes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assign, tick, status } from './lib/dev-manager.mjs';
 import { command, git, openDatabase, rootFor, getAttempt, getState, saveState, saveAttempt, processIdentity, validateContract, verifyGithubOrigin } from './lib/dev-state.mjs';
@@ -86,6 +86,87 @@ async function finishedAttempt(run, id, timeoutMs = 45000) {
     assert.fail(`Attempt did not finish within ${timeoutMs}ms: ${JSON.stringify({ id, phase: s.phase, control: s.control, status: a?.status, pid: a?.pid, supervisor_matches: a?.pid ? processIdentity(a.pid) === a.identity : false, child_pid: a?.child_pid, result: a?.result })}`);
   } finally { db.close(); }
 }
+
+function cli(args, dir) {
+  return spawnSync(process.execPath, [resolve('scripts/dev-run.mjs'), ...args], {
+    encoding: 'utf8', timeout: 10000,
+    env: { ...process.env, READING_API_DATA_DIR: join(dir, 'default-data') }
+  });
+}
+function snapshot(dir) {
+  return readdirSync(dir, { recursive: true, withFileTypes: true }).map(entry => {
+    const path = join(entry.parentPath, entry.name);
+    return [path, entry.isDirectory() ? null : readFileSync(path).toString('base64')];
+  }).sort(([a], [b]) => a.localeCompare(b));
+}
+
+test('CLI rejects malformed assignment before contract reads or state creation', async t => {
+  const f = fixture(t);
+  const file = join(f.dir, 'contract.json');
+  writeFileSync(file, JSON.stringify(f.contract));
+  const base = ['assign', '--contract', file, '--root', f.root];
+  const cases = [
+    ['assign', '--contract', file, '--rooot', f.root],
+    [...base, '--unknown', 'value'], [...base, '--root', f.root],
+    [...base, '--contract', file], [...base, 'extra'], [...base, '--run', 'unused'],
+    [...base, '--root'], ['assign', '--contract'], ['assign', '--root', f.root],
+    ['assign', '--contract', '--root', f.root], ['assign', '--contract', ''],
+    ['bogus', '--run', join(f.root, 'development', 'missing')], [],
+    ['assign', '--contract', join(f.dir, 'missing.json'), '--unknown', 'value']
+  ];
+  for (const args of cases) await t.test(JSON.stringify(args), () => {
+    const result = cli(args, f.dir);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /Usage:|Unknown|Unexpected|Duplicate|needs a value|required/);
+    assert.doesNotMatch(result.stderr, /ENOENT|JSON/);
+    assert.equal(existsSync(f.root), false, 'explicit root must remain absent');
+    assert.equal(existsSync(join(f.dir, 'default-data')), false, 'default root must remain absent');
+  });
+});
+
+test('CLI rejects malformed run commands without changing operational state', async t => {
+  const f = fixture(t); const s = await assign(f.contract, f.root);
+  // Even a regressed resume cannot dispatch a worker from this expired fixture.
+  mutate(s.run_dir, x => { x.control = 'paused'; x.deadline = 0; });
+  const before = snapshot(f.root);
+  for (const verb of ['status', 'tick', 'run', 'pause', 'resume', 'cancel', 'bogus']) {
+    for (const extra of [['--unknown', 'value'], ['--run', s.run_dir], ['extra'], ['--root', f.root], ['--contract', 'unused'], ['--run']]) {
+      await t.test(`${verb} ${extra.join(' ')}`, () => {
+        const result = cli([verb, '--run', s.run_dir, ...extra], f.dir);
+        assert.equal(result.status, 1, result.stderr);
+        assert.match(result.stderr, /Usage:|Unknown|Unexpected|Duplicate|needs a value|required/);
+        assert.deepEqual(snapshot(f.root), before, 'no database, ledger or projection changes');
+        assert.equal(existsSync(f.launches), false);
+      });
+    }
+  }
+  for (const args of [['status'], ['tick', '--run'], ['pause', '--run', '--root', f.root], ['cancel', '--run', '']]) {
+    const result = cli(args, f.dir);
+    assert.equal(result.status, 1, result.stderr);
+    assert.deepEqual(snapshot(f.root), before);
+  }
+});
+
+test('CLI documented assignment and run forms still work', t => {
+  const f = fixture(t); const file = join(f.dir, 'contract.json');
+  writeFileSync(file, JSON.stringify(f.contract));
+  const invoke = args => {
+    const result = cli(args, f.dir);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).state;
+  };
+  const explicit = invoke(['assign', '--root', f.root, '--contract', file]);
+  const implicit = invoke(['assign', '--contract', file]);
+  assert.equal(explicit.run_dir, join(f.root, 'development', f.contract.id));
+  assert.equal(implicit.run_dir, join(f.dir, 'default-data', 'runs', 'development', f.contract.id));
+  assert.equal(invoke(['status', '--run', explicit.run_dir]).phase, 'assigned');
+  assert.equal(invoke(['pause', '--run', explicit.run_dir]).control, 'paused');
+  assert.equal(invoke(['tick', '--run', explicit.run_dir]).control, 'paused');
+  assert.equal(invoke(['run', '--run', explicit.run_dir]).control, 'paused');
+  assert.equal(invoke(['cancel', '--run', explicit.run_dir]).phase, 'cancelled');
+  assert.equal(invoke(['resume', '--run', explicit.run_dir]).phase, 'cancelled');
+  assert.equal(existsSync(f.launches), false);
+});
 
 test('simulated end-to-end: killed manager, fresh process, separate review repair and ambiguous PR response', { timeout: 60000 }, async t => {
   const f = fixture(t, { ambiguousCreate: true, slow: 400 });

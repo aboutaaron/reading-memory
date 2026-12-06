@@ -268,13 +268,33 @@ export function status(run) {
     return { ...s, worker: s.attempt ? (() => { const a = getAttempt(db, s.attempt); return { id: a.id, kind: a.kind, status: a.status, pid: a.pid, alive: processMatches(a), session: a.session ?? null }; })() : null };
   } finally { db.close(); }
 }
-export async function runCli(argv) {
+function parseCli(argv) {
   const [verb, ...args] = argv;
-  const option = name => { const at = args.indexOf(name); if (at < 0) return undefined; if (!args[at + 1] || args[at + 1].startsWith('--')) throw new Error(`${name} needs a value`); return args[at + 1]; };
+  if (!['assign', 'status', 'tick', 'run', 'pause', 'resume', 'cancel'].includes(verb)) {
+    throw new Error('Usage: dev-run assign --contract FILE [--root ROOT] | status|tick|run|pause|resume|cancel --run DIR');
+  }
+  const allowed = verb === 'assign' ? ['--contract', '--root'] : ['--run'];
+  const options = new Map();
+  for (let i = 0; i < args.length; i += 2) {
+    const name = args[i];
+    if (!allowed.includes(name)) throw new Error(`${name.startsWith('-') ? 'Unknown option' : 'Unexpected positional argument'} for ${verb}: ${name}`);
+    if (options.has(name)) throw new Error(`Duplicate option: ${name}`);
+    const value = args[i + 1];
+    if (!value || value.startsWith('-')) throw new Error(`${name} needs a value`);
+    options.set(name, value);
+  }
+  const required = verb === 'assign' ? '--contract' : '--run';
+  if (!options.has(required)) throw new Error(`${required} is required`);
+  return { verb, options };
+}
+
+export async function runCli(argv) {
+  // Validate the entire command before reading a contract or opening state.
+  const { verb, options } = parseCli(argv);
   let state;
-  if (verb === 'assign') { const file = option('--contract'); if (!file) throw new Error('--contract is required'); state = await assign(readJson(file), option('--root')); await project(state); }
+  if (verb === 'assign') { const file = options.get('--contract'); state = await assign(readJson(file), options.get('--root')); await project(state); }
   else {
-    const run = option('--run'); if (!run) throw new Error('--run is required');
+    const run = options.get('--run');
     if (verb === 'status') state = status(run);
     else if (['tick', 'pause', 'resume', 'cancel'].includes(verb)) state = await tick(run, verb === 'tick' ? undefined : verb);
     else if (verb === 'run') {

@@ -102,23 +102,70 @@ test('private directory guard refuses shared roots and systemd grants write acce
 });
 
 
-test('portable backup and restore wrappers operate with mocked service commands only', (t) => {
-  const { root, live, db } = fixture(t); db.close();
-  const bin = join(root, 'bin'); mkdirSync(bin);
-  for (const command of ['systemctl', 'launchctl']) {
-    writeFileSync(join(bin, command), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
-  }
-  const backupDir = join(root, 'backups with spaces');
-  const env = { ...process.env, PATH: bin + ':' + process.env.PATH, READING_API_DB: live,
-    READING_API_BACKUP_DIR: backupDir, READING_API_ENV_FILE: join(root, 'missing-env') };
-  const backedUp = spawnSync('bash', [fileURLToPath(new URL('./backup-sqlite.sh', import.meta.url))], { env, encoding: 'utf8' });
-  assert.equal(backedUp.status, 0, backedUp.stderr);
-  const backup = join(backupDir, readdirSync(backupDir).find((f) => f.endsWith('.sqlite')));
-  const restored = spawnSync('bash', [fileURLToPath(new URL('./restore-from-backup.sh', import.meta.url)), backup], { env, encoding: 'utf8' });
-  assert.equal(restored.status, 0, restored.stderr);
-  assert.equal(readNote(live), 'committed in WAL'); assert.equal(mode(live), 0o600);
-  assert.equal(mode(backup), 0o600); assert.equal(mode(backupDir), 0o700);
-});
+for (const runner of ['absent', 'launchd-loaded', 'launchd-unloaded']) {
+  test(`portable backup and restore wrappers operate with mocked service commands only: ${runner}`, (t) => {
+    const { root, live, db } = fixture(t); db.close();
+    // Runner discovery must never inspect the host's installed LaunchAgent.
+    const home = join(root, 'home'); mkdirSync(home);
+    const plist = join(home, 'Library', 'LaunchAgents', 'com.aboutaaron.reading-memory.plist');
+    if (runner !== 'absent') {
+      mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true });
+      writeFileSync(plist, 'fixture only; never passed to real launchctl');
+    }
+    const bin = join(root, 'bin'); mkdirSync(bin);
+    const calls = join(root, 'service-calls'); writeFileSync(calls, '');
+    const loaded = join(root, 'launchd-loaded');
+    if (runner === 'launchd-loaded') writeFileSync(loaded, '');
+    writeFileSync(join(bin, 'systemctl'), `#!/bin/sh
+printf 'systemctl %s\n' "$*" >> "$FIXTURE_SERVICE_CALLS"
+exit 1
+`, { mode: 0o700 });
+    writeFileSync(join(bin, 'launchctl'), `#!/bin/sh
+printf 'launchctl %s\n' "$*" >> "$FIXTURE_SERVICE_CALLS"
+case "$1" in
+  print) test -f "$FIXTURE_LAUNCHD_LOADED" ;;
+  bootout)
+    test -f "$FIXTURE_LAUNCHD_LOADED" || exit 1
+    rm "$FIXTURE_LAUNCHD_LOADED"
+    ;;
+  bootstrap)
+    test -f "$3" || exit 1
+    test ! -f "$FIXTURE_LAUNCHD_LOADED" || exit 1
+    touch "$FIXTURE_LAUNCHD_LOADED"
+    ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o700 });
+    const backupDir = join(root, 'backups with spaces');
+    const env = { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH, READING_API_DB: live,
+      READING_API_BACKUP_DIR: backupDir, READING_API_ENV_FILE: join(root, 'missing-env'),
+      BASH_ENV: join(root, 'missing-bash-env'), ENV: join(root, 'missing-shell-env'),
+      FIXTURE_SERVICE_CALLS: calls, FIXTURE_LAUNCHD_LOADED: loaded };
+    const backedUp = spawnSync('bash', [fileURLToPath(new URL('./backup-sqlite.sh', import.meta.url))], { env, encoding: 'utf8' });
+    assert.equal(backedUp.status, 0, backedUp.stderr);
+    assert.equal(readFileSync(calls, 'utf8'), '', 'backup must not control services');
+    const backup = join(backupDir, readdirSync(backupDir).find((f) => f.endsWith('.sqlite')));
+    const restored = spawnSync('bash', [fileURLToPath(new URL('./restore-from-backup.sh', import.meta.url)), backup], { env, encoding: 'utf8' });
+    assert.equal(restored.status, 0, restored.stderr);
+    assert.equal(readNote(live), 'committed in WAL'); assert.equal(mode(live), 0o600);
+    assert.equal(mode(backup), 0o600); assert.equal(mode(backupDir), 0o700);
+    const interactions = readFileSync(calls, 'utf8').trim().split('\n');
+    if (runner === 'absent') {
+      assert.deepEqual(interactions, ['systemctl --user cat reading-memory.service']);
+      assert.equal(existsSync(loaded), false);
+      assert.match(restored.stdout, /No active service runner detected; restore left the service stopped/);
+    } else {
+      const domain = `gui/${process.getuid()}`;
+      const target = `${domain}/com.aboutaaron.reading-memory`;
+      assert.deepEqual(interactions, [
+        `launchctl bootout ${target}`,
+        `launchctl print ${target}`,
+        `launchctl bootstrap ${domain} ${plist}`,
+      ]);
+      assert.equal(existsSync(loaded), true, 'restore must bootstrap the installed LaunchAgent');
+    }
+  });
+}
 
 
 test('restore recovers committed WAL when replacement rename fails after sidecar removal', (t) => {

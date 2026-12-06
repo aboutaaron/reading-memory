@@ -307,7 +307,6 @@ function parseCli(argv) {
 }
 
 export async function runCli(argv) {
-  // Validate the entire command before reading a contract or opening state.
   const { verb, options } = parseCli(argv);
   let state;
   if (verb === 'assign') { const file = options.get('--contract'); state = await assign(readJson(file), options.get('--root')); await project(state); }

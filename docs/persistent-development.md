@@ -68,7 +68,7 @@ This is a local trusted-agent workflow, not an untrusted-code sandbox or a distr
 
 Exact dollar spend is unavailable through this CLI. The token budget is a post-attempt threshold: one in-flight Codex invocation can exceed the remaining tokens before usage is reported, and then no further worker may start. Worker wall time and attempt count are enforced separately. Do not describe this as a hard token or monetary ceiling. An uncertain external write is reconciled by identity and fails closed when its outcome cannot be established. Operators must inspect a durable blocker rather than deleting state to force replay.
 
-The first live trial and deterministic crash/retry tests are distinct evidence. Three live trials are required by the broader issue; one successful interrupted trial does not close #75. Neither local synthetic tests nor this development workflow establishes private-corpus extraction or analysis quality.
+The [three-trial evidence report](evidence/2026-12-06-orchestration-completion.md) combines the original PR-backed trial with two additional real-worker trials, including fresh-process recovery after SIGKILL. It also records a failed scope-limited trial separately. The newer trials stop at independently reviewed local results before publication; aggregate CI belongs to the completion PR. Deterministic crash/retry tests remain separate evidence. Neither synthetic tests nor this workflow establishes private-corpus extraction or analysis quality.
 
 ## Install a Hermes wakeup for one approved run
 

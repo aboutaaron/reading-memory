@@ -77,7 +77,7 @@ export class FlueTraceLogger {
       traceId: base.trace_id,
       onResponse: (metadata: ProviderResponseMetadata) => {
         void this.write({ ...base, ts: now(), event: 'provider_response',
-          provider: metadata.provider === 'anthropic' ? 'anthropic' : 'openai',
+          provider: metadata.provider === 'anthropic' || metadata.provider === 'codex' ? metadata.provider : 'openai',
           output_chars: safeCount(metadata.output_chars), input_tokens: safeCount(metadata.input_tokens),
           output_tokens: safeCount(metadata.output_tokens) });
       },

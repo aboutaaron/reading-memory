@@ -55,7 +55,9 @@ try {
  const events=output.trim().split('\n').map(JSON.parse);
  const warnings=events.filter(e=>e.type==='item.completed'&&e.item?.type==='error').map(e=>({type:e.type,item:{type:e.item.type,message:e.item.message}}));
  assert(events.some(e=>e.type==='turn.completed'));
- let parser='passed';try{parseCodexEvents(output);}catch(e){parser=e.message;}
+ // The production parser must accept this CLI's output; a rejection fails verification.
+ assert.deepEqual(parseCodexEvents(output).value,{ok:true},'The production parser did not return the fixture result');
+ const parser='passed';
  for(const r of requests){assert(!r.tools?.length,'Tool definitions leaked');assert(!JSON.stringify(r.input).includes(marker),'Home instructions leaked');}
  assert.equal(requests.length,1);
  malicious=true;scenarioRequests=0;

@@ -8,7 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { backupDatabase } from './backup-sqlite.mjs';
 
 function fixture(t) {
-  const root = fs.mkdtempSync(join(tmpdir(), 'reading-backup-durability-'));
+  // The backup resolves its directory, so compare against the real path (macOS /var is a symlink).
+  const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'reading-backup-durability-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const data = join(root, 'data');
   fs.mkdirSync(data, { mode: 0o700 });

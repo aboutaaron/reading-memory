@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from '../src/config.js';
 import { openDatabase, transaction, type Database } from '../src/db/connection.js';
@@ -64,6 +64,7 @@ async function main() {
   finally { db.close(); }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+// Compare real paths: Node resolves symlinks in import.meta.url but not in argv.
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   main().catch(() => { console.error('Embedding maintenance failed; check configuration, arguments, and database version.'); process.exitCode = 1; });
 }

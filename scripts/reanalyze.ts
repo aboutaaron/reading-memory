@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from '../src/config.js';
 
@@ -87,7 +88,8 @@ export function parseReanalyzeArgs(args: string[]) {
   return parseReanalyzeOptions(args).limit;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Compare real paths: Node resolves symlinks in import.meta.url but not in argv.
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     const { limit, dryRun } = parseReanalyzeOptions(process.argv.slice(2));
     const config = loadConfig();

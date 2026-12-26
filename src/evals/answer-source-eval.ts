@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { evaluateAnswerSources } from './answer-source-evaluation.js';
 import { syntheticAnswerSourceFixtures, type SyntheticExpectations } from './answer-source-fixtures.js';
@@ -21,7 +22,8 @@ export function runAnswerSourceEval() {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Compare real paths: Node resolves symlinks in import.meta.url but not in argv.
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const checks = runAnswerSourceEval();
   console.log(JSON.stringify({
     scope: 'Synthetic receipt-scoring regression controls with authored labels; no generated answers or live model quality measurement.',

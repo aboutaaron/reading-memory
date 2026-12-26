@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { openMemoryDatabase, type Database } from '../db/connection.js';
 import { BriefEventStore } from '../reading/brief-events.js';
@@ -257,7 +258,8 @@ function assertUniqueIds(ids: string[]) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Compare real paths: Node resolves symlinks in import.meta.url but not in argv.
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const results = await runReadingMemoryEval();
   for (const result of results) console.log(JSON.stringify(result));
   const summary = summarizeReadingMemoryEval(results);

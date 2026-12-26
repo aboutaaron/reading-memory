@@ -1,3 +1,4 @@
+import { requestCodexAnalysis } from './codex-analysis.js';
 import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
 import { readingAnalysisJsonSchema } from './analysis-schema.js';
@@ -11,6 +12,7 @@ export async function requestReadingAnalysis(model: ProviderModel, input: Provid
   fetch?: typeof fetch;
   onResponse: (metadata: ProviderResponseMetadata) => void;
 }): Promise<unknown> {
+  if (model.provider === 'codex') return requestCodexAnalysis(model, input, options);
   const config = { apiKey: model.apiKey, baseURL: model.baseUrl, maxRetries: 0, timeout: 55_000,
     logLevel: 'off' as const, ...(options.fetch ? { fetch: options.fetch } : {}) };
   const requestOptions = options.signal ? { signal: options.signal } : {};

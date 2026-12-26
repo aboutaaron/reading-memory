@@ -41,7 +41,7 @@ export type FlueTraceEvent =
       error_message_sha256: string;
     });
 
-export type ProviderResponseMetadata = { provider: 'openai' | 'anthropic'; output_chars: number; input_tokens: number; output_tokens: number };
+export type ProviderResponseMetadata = { provider: 'openai' | 'anthropic' | 'codex'; output_chars: number; input_tokens: number; output_tokens: number };
 
 export class FlueTraceLogger {
   private ready: Promise<void> | null = null;

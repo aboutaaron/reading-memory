@@ -1,3 +1,3 @@
-# Reading Memory Agent Notes
+# Reading Memory
 
-- Do not log request bodies, extracted text, bearer tokens, or email recipient metadata.
+Build with `npm run build`. Test with `npm test`.

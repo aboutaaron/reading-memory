@@ -51,6 +51,24 @@ test('completed success and failure outcomes contain only normalized metadata, n
   } finally { await app.close(); }
 });
 
+test('a value the API rejects never reaches the request log', async () => {
+  const events: RequestOutcome[] = []; const app = await fixture((event) => events.push(event));
+  const headers = { authorization: 'Bearer PRIVATE_BEARER', 'content-type': 'application/json' };
+  const id = '00000000-0000-4000-8000-000000000001';
+  try {
+    for (const [path, body] of [
+      ['/ingest', { request_id: id, source_type: 'url', source: { url: 'PRIVATE_URL not a url' } }],
+      ['/ingest', { request_id: 'PRIVATE_REQUEST_ID', source_type: 'text', source: { text: 'x' } }],
+      ['/ingest', { request_id: id, source_type: 'PRIVATE_TYPE', source: { text: 'x' } }],
+      ['/query', { request_id: id, query: 'x', top_k: 'PRIVATE_TOP_K' }]
+    ] as const) {
+      assert.equal((await fetch(app.base + path, { method: 'POST', headers, body: JSON.stringify(body) })).status, 400);
+    }
+    assert.equal(events.length, 4);
+    assert(!JSON.stringify(events).includes('PRIVATE'));
+  } finally { await app.close(); }
+});
+
 test('unknown HTTP methods and routes are normalized; no raw item IDs are logged', async () => {
   const events: RequestOutcome[] = []; const app = await fixture((event) => events.push(event));
   try {

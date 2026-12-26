@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fsyncSync, linkSync, openSync, statSync, unlinkSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, linkSync, openSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -50,7 +50,9 @@ export function backupDatabase(dbPath, outPath) {
 
 function sqlString(value) { return `'${value.replaceAll("'", "''")}'`; }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node resolves symlinks in import.meta.url, so compare against the real path:
+// otherwise a run through a symlinked path (macOS /var, /tmp) silently does nothing.
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dbPath, outPath] = process.argv.slice(2);
   if (!dbPath || !outPath) throw new Error('Usage: backup-sqlite.mjs <db-path> <out-path>');
   console.log(JSON.stringify(backupDatabase(dbPath, outPath)));

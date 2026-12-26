@@ -1,4 +1,4 @@
-import { closeSync, constants, copyFileSync, existsSync, fsyncSync, openSync, renameSync, unlinkSync } from 'node:fs';
+import { closeSync, constants, copyFileSync, existsSync, fsyncSync, openSync, realpathSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -88,7 +88,8 @@ function clearSidecars(target) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// See backup-sqlite.mjs: compare real paths so a symlinked invocation still runs.
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [backupPath, dbPath] = process.argv.slice(2);
   if (!backupPath || !dbPath) throw new Error('Usage: restore-sqlite.mjs <backup-path> <db-path>');
   try { console.log(JSON.stringify(restoreDatabase(backupPath, dbPath))); }

@@ -351,3 +351,39 @@ Run `npm run reanalyze -- --stale --limit 25` with the service's `READING_API_TO
 ### Hybrid index maintenance
 
 Schema v7 adds canonical embedding projections linked to the current analysis. `item_vec` is a derived sqlite-vec index and is rebuilt at startup. `GET /items/:id` exposes `embedding_status` and `embedding_model`, without vectors. Hybrid requests and ingestion fall back safely when embedding work is unavailable; inspect the response's `retrieval_mode` and `fallback_reason`. Full configuration and dry-run/apply commands are in [Hybrid retrieval](docs/HYBRID-RETRIEVAL.md).
+
+## Codex subscription analysis (local adapter)
+
+`READING_API_MODEL=codex/gpt-6-luna` selects the installed Codex CLI, using its
+existing login rather than an API key. Set `READING_CODEX_BIN` to its absolute
+executable path, `READING_CODEX_HOME` to its existing credential home, and
+`READING_CODEX_SHA256` to the SHA-256 of the binary that passed the isolation test.
+No tokens are read, copied, or placed in the server environment by this adapter;
+Codex retains ownership of authentication and refresh. Subscription limits apply.
+
+Before enabling a CLI version:
+
+1. `npm run build`
+2. `node scripts/verify-codex-isolation.mjs` (dummy provider, no real credentials)
+3. Run `READING_CODEX_LIVE_TEST=1 node --import tsx scripts/verify-codex-live.ts`
+   with those environment settings, only after approval to use the login. This
+   uses authored synthetic material and a disposable corpus, not production data.
+
+The adapter uses a sanitized bundled model catalog with no executable tools,
+no user config, plugins, apps, hooks, skills, web search, shell, or agent tools.
+Temporary instructions/schema/runtime state are private and removed after each
+request; conversation history is disabled and sessions are ephemeral. Source
+text travels over stdin, never command arguments. Output schema and exact-source
+evidence validation remain application-owned. Subprocesses have a 55-second
+limit, bounded output, cancellation, and redacted errors. Models absent from the
+bundled catalog fail closed. API-key providers remain unchanged; no fallback is
+performed and embeddings remain independently configured.
+
+The installed Codex build still injects global `AGENTS.md` instructions despite
+project-document suppression. Therefore this adapter refuses credential homes
+containing `AGENTS.md` or `AGENTS.override.md`, including dangling symlinks, rather
+than mixing unrelated private instructions into analysis. It also refuses a
+changed CLI binary until the isolation test is rerun and the checksum updated.
+Health checks configuration only; a live check is required to prove account
+entitlement, refresh availability, and successful inference. Do not interpret
+health alone as a guarantee of remaining subscription quota.

@@ -93,3 +93,15 @@ The default is the concrete OpenAI provider ID `gpt-5.6-luna`, verified in the [
 Compatibility: `READING_API_MODEL` takes precedence over legacy `READING_API_FLUE_MODEL`. The `flueModel` config property, `createFlueReadingAnalyzer` import, and `flue-events.jsonl` filename remain to avoid unnecessary consumer changes. Only OpenAI and Anthropic providers are supported; other former Flue providers require an API-compatible gateway or an explicit future adapter. Base URL overrides remain provider-specific. Analyzer health fails closed on missing credentials or invalid provider configuration, but does not make live network probes or claim a key has provider access.
 
 Legacy `sessions` tables may remain after upgrade. The current analyzer never reads or writes them. The build copies `.agents/` for installation artifacts, while `src/reading/analysis-prompt.ts` is the canonical analysis prompt. Trace events include numeric metadata and hashes only; model-generated themes are counted rather than logged. For inspection commands, see [DEVELOPMENT.md](DEVELOPMENT.md#inspect-analysis-activity).
+
+### Optional Codex login adapter
+
+Explicit `codex/<model>` selection replaces the SDK transport with a bounded,
+ephemeral Codex CLI invocation using its own existing login. The CLI's model
+catalog and feature surface are constrained to structured output without tools;
+source material cannot invoke a shell, connector, or filesystem tool. A synthetic
+local-provider test verifies the outbound tool inventory and rejects home-context
+contamination. CLI upgrades require re-verification via a configured binary
+checksum. Global Codex instruction files cause this mode to fail closed.
+The application still validates analysis schemas and source evidence and owns all
+SQLite writes. Other providers and the HTTP/data model are unchanged.

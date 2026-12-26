@@ -1,4 +1,4 @@
-import { constants, closeSync, fstatSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { constants, closeSync, fstatSync, openSync, readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { dirname, basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ComparisonManifestSchema, compareAnalyzers, validateModels, type ComparisonOptions } from '../src/evals/analyzer-comparison.js';
@@ -59,7 +59,8 @@ export async function runComparisonCli(args: string[], dependencies: Pick<Compar
   } finally { if (outputFd !== undefined) closeSync(outputFd); }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Compare real paths: Node resolves symlinks in import.meta.url but not in argv.
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     const result = await runComparisonCli(process.argv.slice(2));
     process.stdout.write(`${JSON.stringify(result)}\n`);

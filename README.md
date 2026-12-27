@@ -243,7 +243,3 @@ All query modes accept `lexical_policy: "all"` to exclude partial keyword matche
 For missing graph connections or stale analyses, use authenticated `GET /diagnostics` (MCP `diagnostics`). It explains model/version mismatches and counts quote-valid model edges. Preview bounded reanalysis with `npm run reanalyze -- --stale --limit 25 --dry-run`; `--apply` performs the work. The historical command without either flag still applies.
 
 For missing failed captures, use authenticated `GET /items?status=failed&limit=25&offset=0` (MCP `list_failed_items`). The inventory reports retained content and safe known failure codes, keeps legacy unknown causes explicit, and never retries automatically.
-
-`npm run compare:analyzers` runs two explicitly selected models against frozen inputs; it defaults to a dry run and does not change the production model or corpus.
-
-Use `npm run eval:answer-sources` to check requested-source alignment and provenance claims separately from exact quotations. Synthetic controls and manual semantic review serve different purposes; genuine quotes alone do not establish a correct answer.

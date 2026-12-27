@@ -12,14 +12,11 @@
     "src/",
     "scripts/",
     ".agents/",
-    "docs/",
     "systemd/",
     "launchd/",
     ".env.example",
     "tsconfig.json",
     "AGENTS.md",
-    "ARCHITECTURE.md",
-    "DEVELOPMENT.md",
     "README.md"
   ],
   "scripts": {

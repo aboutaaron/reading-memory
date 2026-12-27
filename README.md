@@ -45,7 +45,7 @@ OPENAI_BASE_URL=https://your-openai-proxy.example.com/v1
 ANTHROPIC_BASE_URL=https://your-anthropic-proxy.example.com
 ```
 
-Missing credentials, unsupported providers, and invalid base URLs make analyzer health unavailable. Health checks validate local configuration without sending a model request; a configured key does not prove provider access. See `.env.example` and [the analyzer decision](ARCHITECTURE.md#analyzer-decision-issue-21).
+Missing credentials, unsupported providers, and invalid base URLs make analyzer health unavailable. Health checks validate local configuration without sending a model request; a configured key does not prove provider access. See `.env.example`.
 
 ## Workflow
 
@@ -78,7 +78,7 @@ After using a stored source in an answer, record a `cited` event through `/brief
 
 URL/PDF captures extract available title, author, publisher, and publication date. An explicit `source.title` takes precedence. Full normalized text determines content identity before the stored analysis text is truncated; `truncated` is returned on ingest and item reads. `GET /items/:id` returns metadata, annotation history, analysis rationale, and relationship evidence. Add `?include=text` only when the retained source text is needed; it is omitted by default.
 
-Schema version 6 adds cited-event support while preserving brief history. Version 3 added durable judgment fields and rebuilds the derived search index. Legacy truncated hashes are prefixed with `legacy-prefix:` so incomplete old captures cannot collide with new full-source identities; recapture creates a new item and links the source when possible. Legacy rationales and source endings that were never stored cannot be recovered automatically. Existing idempotency snapshots remain historical replay records. Back up the database before upgrading; see [DEVELOPMENT.md](DEVELOPMENT.md).
+Schema version 6 adds cited-event support while preserving brief history. Version 3 added durable judgment fields and rebuilds the derived search index. Legacy truncated hashes are prefixed with `legacy-prefix:` so incomplete old captures cannot collide with new full-source identities; recapture creates a new item and links the source when possible. Legacy rationales and source endings that were never stored cannot be recovered automatically. Existing idempotency snapshots remain historical replay records. Back up the database before upgrading.
 
 ## Add It To An Agent
 
@@ -130,7 +130,7 @@ READING_API_TOKEN=<same token used by the service>
 
 The skill gives the calling agent the operating rule: ingest durable reading material, query before answering recall-heavy questions, use `/brief-guide` when preparing digests or reading roundups, and record final digest outcomes with `/brief-events`.
 
-For multi-step workflows such as newsletter triage, agents should also create a local run ledger. Run ledgers store operational state — considered sources, read/skim/done decisions, archive/restore actions, captures, and verification — without turning rejected source content into corpus memory. `npm run run-ledger -- schema` exposes the machine-readable event contract for calling agents. See [docs/run-ledgers.md](docs/run-ledgers.md).
+For multi-step workflows such as newsletter triage, agents should also create a local run ledger. Run ledgers store operational state — considered sources, read/skim/done decisions, archive/restore actions, captures, and verification — without turning rejected source content into corpus memory. `npm run run-ledger -- schema` exposes the machine-readable event contract for calling agents.
 
 ### Claude Code Slash Commands
 
@@ -144,7 +144,7 @@ Codex and OpenClaw use different surfaces for user-invocable commands; the `--ta
 
 Reading Memory is a loopback-only Node + SQLite service for agent-owned reading memory.
 
-It accepts text, URLs, and PDF URLs; extracts and normalizes the content; stores a durable corpus; and uses direct OpenAI or Anthropic SDK calls for structured reading judgment. [PDF parsing](docs/PDF-PARSING.md) runs in an isolated, abortable worker with a 15-second deadline and bounded heap, input, page count, and output.
+It accepts text, URLs, and PDF URLs; extracts and normalizes the content; stores a durable corpus; and uses direct OpenAI or Anthropic SDK calls for structured reading judgment. PDF parsing runs in an isolated, abortable worker with a 15-second deadline and bounded heap, input, page count, and output.
 
 It is not a chat app, browser plugin, vector database starter kit, or replacement for OpenClaw, Claude Code, Codex, or any other agent runtime. It is a backend harness those agents can call when they need to preserve reading judgment beyond the current conversation.
 
@@ -208,10 +208,6 @@ The TypeScript service owns the reliability work: HTTP contracts, auth, URL/PDF 
 
 The analyzer owns the judgment boundary: one structured provider call using a packaged prompt. Reading Memory validates the result and source evidence before persistence. It stores redacted trace metadata, with no conversation or tool execution loop.
 
-## Architecture
-
-For the service boundary, storage model, bearer-token rationale, and analyzer decision, see [ARCHITECTURE.md](ARCHITECTURE.md).
-
 ## What This Adds Beyond Agent Tools
 
 OpenClaw, Claude Code, Codex, and similar tools can read, browse, summarize, and edit. Reading Memory adds a persistent subsystem for the parts you do not want trapped inside an individual session.
@@ -238,22 +234,20 @@ Use this when the question is not "can my agent read this?" but "can my agent re
 
 ## Development
 
-For manual wiring, API examples, local development, deployment, backups, validation, and trace inspection, see [DEVELOPMENT.md](DEVELOPMENT.md).
+Build with `npm run build` and test with `npm test`. `.env.example` lists the settings.
 
 Track planned work in [GitHub issues](https://github.com/aboutaaron/reading-memory/issues).
 
 ### Optional hybrid retrieval
 
-Lexical search remains the default. Set `READING_API_EMBEDDING_MODEL=openai/text-embedding-3-small` to enable optional embeddings, then request `mode: "hybrid"` on `/query`. Health reports missing embeddings; existing reading can be indexed with the dry-run-first `npm run backfill:embeddings` command. See [Hybrid retrieval](docs/HYBRID-RETRIEVAL.md) for configuration, provider data, backfill, and the limits of the synthetic evaluation.
+Lexical search remains the default. Set `READING_API_EMBEDDING_MODEL=openai/text-embedding-3-small` to enable optional embeddings, then request `mode: "hybrid"` on `/query`. Health reports missing embeddings; existing reading can be indexed with the dry-run-first `npm run backfill:embeddings` command.
 
 All query modes accept `lexical_policy: "all"` to exclude partial keyword matches; default `any` retains OR fallback. Optional `mode: "hybrid+graph"` adds bounded one-hop context from existing quote-backed source relationships in SQLite. Results identify graph provenance and unverified relationship interpretations. Neither strict matching nor graph context establishes answer support; inspect source passages before answering.
 
-Use the [OpenClaw retest protocol](docs/OPENCLAW-RETEST.md) to compare the modes on an isolated copy of your reading corpus, including negative questions, relationship audits and evidence-supported answers.
+For missing graph connections or stale analyses, use authenticated `GET /diagnostics` (MCP `diagnostics`). It explains model/version mismatches and counts quote-valid model edges. Preview bounded reanalysis with `npm run reanalyze -- --stale --limit 25 --dry-run`; `--apply` performs the work. The historical command without either flag still applies.
 
-For missing graph connections or stale analyses, use authenticated `GET /diagnostics` (MCP `diagnostics`) and the [graph maintenance guide](docs/GRAPH-MAINTENANCE.md). It explains model/version mismatches and counts quote-valid model edges. Preview bounded reanalysis with `npm run reanalyze -- --stale --limit 25 --dry-run`; `--apply` performs the work. The historical command without either flag still applies.
+For missing failed captures, use authenticated `GET /items?status=failed&limit=25&offset=0` (MCP `list_failed_items`). The inventory reports retained content and safe known failure codes, keeps legacy unknown causes explicit, and never retries automatically.
 
-For missing failed captures, use authenticated `GET /items?status=failed&limit=25&offset=0` (MCP `list_failed_items`) and the [failed-capture recovery guide](docs/FAILED-CAPTURES.md). The inventory reports retained content and safe known failure codes, keeps legacy unknown causes explicit, and never retries automatically.
+`npm run compare:analyzers` runs two explicitly selected models against frozen inputs; it defaults to a dry run and does not change the production model or corpus.
 
-Use the [evidence-quality retest](docs/OPENCLAW-EVIDENCE-RETEST.md) for the latest extraction, source-family diversity, and passage-reference checks. The [analyzer comparison](docs/ANALYZER-COMPARISON.md) runs two explicitly selected models against frozen inputs; it defaults to a dry run and does not change the production model or corpus. See the implementation guides for [article extraction](docs/ARTICLE-EXTRACTION.md), [source families](docs/SOURCE-FAMILIES.md), and [passage evidence](docs/PASSAGE-EVIDENCE.md).
-
-Use the [answer/source evaluation](docs/ANSWER-SOURCE-EVALUATION.md) to check requested-source alignment and provenance claims separately from exact quotations. Synthetic controls and manual semantic review serve different purposes; genuine quotes alone do not establish a correct answer.
+Use `npm run eval:answer-sources` to check requested-source alignment and provenance claims separately from exact quotations. Synthetic controls and manual semantic review serve different purposes; genuine quotes alone do not establish a correct answer.

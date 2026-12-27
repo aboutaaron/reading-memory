@@ -16,7 +16,7 @@ export function parseComparisonArgs(args: string[]) {
     }
     if (!['--input', '--output', '--model-a', '--model-b', '--timeout-ms'].includes(arg)
       || values.has(arg) || !args[index + 1] || args[index + 1]!.startsWith('--')) {
-      throw new Error('Invalid comparison arguments. See docs/ANALYZER-COMPARISON.md.');
+      throw new Error('Invalid comparison arguments.');
     }
     values.set(arg, args[++index]!);
   }
@@ -67,7 +67,7 @@ if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathTo
     if (result.failed_calls > 0) process.exitCode = 1;
   } catch {
     // Provider errors, validation errors and file paths can contain private text.
-    process.stderr.write('Analyzer comparison failed. Check arguments, private manifest, credentials and output path; see docs/ANALYZER-COMPARISON.md.\n');
+    process.stderr.write('Analyzer comparison failed. Check arguments, private manifest, credentials and output path.\n');
     process.exitCode = 1;
   }
 }

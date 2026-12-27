@@ -10,7 +10,7 @@ Agents can read the page in front of them. They usually cannot build durable tas
 
 Reading Memory preserves what was worth saving, how it connected to prior sources, and when it should resurface.
 
-Reading Memory is the local service for that job. It gives agents explicit endpoints for ingestion, recall, and brief preparation, backed by SQLite and direct provider SDKs.
+Reading Memory is the local service for that job. It gives agents explicit endpoints for ingestion, recall, and brief preparation, backed by SQLite and a model provider you choose.
 
 ## Install
 
@@ -36,9 +36,9 @@ Re-running `setup` is safe. The command preserves the existing bearer token and 
 
 ### Model and provider configuration
 
-The default provider model ID is `gpt-5.6-luna`. Set `OPENAI_API_KEY` in the service environment. Use `READING_API_MODEL=anthropic/claude-sonnet-4-5` with `ANTHROPIC_API_KEY` to select Anthropic. An `openai/` prefix is accepted but removed before the SDK request.
+`READING_API_MODEL` selects the analyzer. OpenAI, Anthropic and a local Codex login are supported.
 
-Only OpenAI and Anthropic are supported. Other former Flue provider names must be changed to one of these providers or an API-compatible gateway. Configure the SDK's complete API base URL, including `/v1` for OpenAI:
+The default is `gpt-5.6-luna` on OpenAI: set `OPENAI_API_KEY` in the service environment. Use `READING_API_MODEL=anthropic/claude-sonnet-4-5` with `ANTHROPIC_API_KEY` to select Anthropic. An `openai/` prefix is accepted but removed before the SDK request. For either API provider you can set the SDK's complete base URL, including `/v1` for OpenAI:
 
 ```bash
 OPENAI_BASE_URL=https://your-openai-proxy.example.com/v1
@@ -46,6 +46,18 @@ ANTHROPIC_BASE_URL=https://your-anthropic-proxy.example.com
 ```
 
 Missing credentials, unsupported providers, and invalid base URLs make analyzer health unavailable. Health checks validate local configuration without sending a model request; a configured key does not prove provider access. See `.env.example`.
+
+#### Codex login
+
+`READING_API_MODEL=codex/<model>`, for example `codex/gpt-6-luna`, runs analysis through the Codex CLI and its existing login instead of an API key. Three more settings apply:
+
+- `READING_CODEX_BIN`: absolute path to the `codex` binary. Defaults to `~/.local/bin/codex`.
+- `READING_CODEX_HOME`: absolute path to the Codex login directory. Defaults to `~/.codex`. It must not contain `AGENTS.md` or `AGENTS.override.md`.
+- `READING_CODEX_SHA256`: the SHA-256 of that binary. Required.
+
+To get the hash, run `npm run build` and then `node scripts/verify-codex-isolation.mjs`. The script checks offline, against a fake provider, that Codex runs with no tools and no instructions from your home directory, then prints `binary_sha256`. When the Codex binary updates, analyzer health turns unavailable until you rerun the script, put the new hash in the env file and restart the service.
+
+`READING_CODEX_LIVE_TEST=1 node --import tsx scripts/verify-codex-live.ts` checks the whole path with a real analysis in a throwaway database. It uses your Codex subscription.
 
 ## Workflow
 
@@ -77,7 +89,7 @@ After using a stored source in an answer, record a `cited` event through `/brief
 
 URL/PDF captures extract available title, author, publisher, and publication date. An explicit `source.title` takes precedence. Full normalized text determines content identity before the stored analysis text is truncated; `truncated` is returned on ingest and item reads. `GET /items/:id` returns metadata, annotation history, analysis rationale, and relationship evidence. Add `?include=text` only when the retained source text is needed; it is omitted by default.
 
-Schema version 6 adds cited-event support while preserving brief history. Version 3 added durable judgment fields and rebuilds the derived search index. Legacy truncated hashes are prefixed with `legacy-prefix:` so incomplete old captures cannot collide with new full-source identities; recapture creates a new item and links the source when possible. Legacy rationales and source endings that were never stored cannot be recovered automatically. Existing idempotency snapshots remain historical replay records. Back up the database before upgrading.
+The current schema version is 7, which adds the table for optional embeddings. Version 6 added cited-event support while preserving brief history. Version 3 added durable judgment fields and rebuilds the derived search index. Legacy truncated hashes are prefixed with `legacy-prefix:` so incomplete old captures cannot collide with new full-source identities; recapture creates a new item and links the source when possible. Legacy rationales and source endings that were never stored cannot be recovered automatically. Existing idempotency snapshots remain historical replay records. Back up the database before upgrading.
 
 ## Add It To An Agent
 
@@ -102,7 +114,7 @@ The MCP process communicates over stdio and calls the existing HTTP service. Sta
 
 MCP requires `READING_API_TOKEN` to contain at least 32 non-whitespace ASCII characters; setup-generated UUIDs already meet this requirement. This prevents short credentials from colliding with ordinary response fields during redaction. If MCP startup fails with a preserved shorter custom token, generate a new UUID and update `READING_API_TOKEN` in the shared env file and any overriding environments, then restart the HTTP service and MCP client with that same token. Setup preserves existing tokens and never rotates them automatically; the HTTP API's existing token compatibility is unchanged.
 
-Tools mirror the HTTP contracts: `ingest`, `query`, `brief_guide`, `brief_events`, `get_item`, `annotations`, `health`, `forget`, and `reanalyze`. Tool descriptions explain when to use them. Supply UUID request IDs where required and reuse a write's ID only when retrying its identical payload. `get_item` omits source text unless `include_text: true`; `forget` requires an explicit user deletion request. Successful results preserve the API envelope under `structuredContent` and as JSON text, while failures also set MCP `isError`.
+Tools mirror the HTTP contracts: `ingest`, `query`, `brief_guide`, `brief_events`, `get_item`, `annotations`, `health`, `diagnostics`, `list_failed_items`, `forget`, and `reanalyze`. Tool descriptions explain when to use them. Supply UUID request IDs where required and reuse a write's ID only when retrying its identical payload. `get_item` omits source text unless `include_text: true`; `forget` requires an explicit user deletion request. Successful results preserve the API envelope under `structuredContent` and as JSON text, while failures also set MCP `isError`.
 
 The adapter derives tool JSON Schemas from the shared Valibot HTTP contracts and validates calls with those same schemas. Calendar-date and non-whitespace checks are enforced at runtime. It uses the official [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x) and [Valibot JSON Schema converter](https://valibot.dev/guides/json-schema/).
 
@@ -141,7 +153,7 @@ Codex and OpenClaw use different surfaces for user-invocable commands; the `--ta
 
 Reading Memory is a loopback-only Node + SQLite service for agent-owned reading memory.
 
-It accepts text, URLs, and PDF URLs; extracts and normalizes the content; stores a durable corpus; and uses direct OpenAI or Anthropic SDK calls for structured reading judgment. PDF parsing runs in an isolated, abortable worker with a 15-second deadline and bounded heap, input, page count, and output.
+It accepts text, URLs, and PDF URLs; extracts and normalizes the content; stores a durable corpus; and asks the configured model (OpenAI, Anthropic, or a local Codex login) for structured reading judgment. PDF parsing runs in an isolated, abortable worker with a 15-second deadline and bounded heap, input, page count, and output.
 
 It is not a chat app, browser plugin, vector database starter kit, or replacement for OpenClaw, Claude Code, Codex, or any other agent runtime. It is a backend harness those agents can call when they need to preserve reading judgment beyond the current conversation.
 
@@ -193,7 +205,7 @@ Agent calls Reading Memory over localhost HTTP
         ↓
 Reading Memory extracts, normalizes, dedupes, and stores the item
         ↓
-A provider SDK returns structured reading judgment
+The configured model returns structured reading judgment
         ↓
 SQLite stores the canonical corpus facts and structured analysis
         ↓
@@ -202,7 +214,7 @@ Later, agents query the corpus for recall, brief prep, or synthesis
 
 The TypeScript service owns the reliability work: HTTP contracts, auth, URL/PDF extraction, SSRF protections, content hashes, idempotency, SQLite persistence, query, backups, and `systemd` (Linux) / `launchd` (macOS) deployment.
 
-The analyzer owns the judgment boundary: one structured provider call using a packaged prompt. Reading Memory validates the result and source evidence before persistence. It stores redacted trace metadata, with no conversation or tool execution loop.
+The analyzer owns the judgment boundary: it sends a packaged prompt to the configured model and gets structured judgment back. Reading Memory validates the result and source evidence before persistence, and stores redacted trace metadata.
 
 ## What This Adds Beyond Agent Tools
 

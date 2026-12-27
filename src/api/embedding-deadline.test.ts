@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openMemoryDatabase } from '../db/connection.js';
 import { createEmbeddingReadingAnalyzer } from './server.js';
-import type { ReadingAnalyzerInput } from '../reading/flue-agent.js';
+import type { ReadingAnalyzerInput } from '../reading/reading-analyzer.js';
 import type { Analysis } from '../reading/types.js';
 
 const analysis: Analysis = {

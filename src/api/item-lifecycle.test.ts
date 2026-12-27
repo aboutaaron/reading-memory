@@ -13,7 +13,7 @@ async function fixture(t: import('node:test').TestContext, options: Parameters<t
   const db = openMemoryDatabase();
   const dataDir = mkdtempSync(join(tmpdir(), 'reading-lifecycle-'));
   const server = createReadingApi({ host: '127.0.0.1', port: 0, dbPath: ':memory:', authToken: 'test-token', dataDir,
-    backupDir: join(dataDir, 'backups'), flueModel: 'test', flueTracePath: null }, db,
+    backupDir: join(dataDir, 'backups'), model: 'test', tracePath: null }, db,
     { analyzer: async () => ({ summary: 'Cache dependencies matter.', claims: [], relevance: { score: 0.8, themes: [] },
       recommended_action: 'brief', confidence: 0.8, reason: 'Useful.', tags: [], relationships: [], model: 'test', analysis_version: 'test' }), ...options });
   server.listen(0, '127.0.0.1');
@@ -66,7 +66,7 @@ for (const status of [502, 504]) test(`forgotten failed ingest cannot be recreat
 });
 
 test('reanalysis API uses stored source and reader context, validates input and reports current model/version staleness', async (t) => {
-  const { READING_ANALYSIS_VERSION } = await import('../reading/flue-agent.js');
+  const { READING_ANALYSIS_VERSION } = await import('../reading/reading-analyzer.js');
   const { extractSource } = await import('../reading/extract-source.js');
   let analyses = 0;
   let extractions = 0;
@@ -111,9 +111,9 @@ test('reanalysis API uses stored source and reader context, validates input and 
 });
 
 for (const truncated of [true, false]) test(`ingest and reanalysis send stored truncation=${truncated} to the actual provider payload`, async t => {
-  const { createFlueReadingAnalyzer } = await import('../reading/flue-agent.js');
+  const { createReadingAnalyzer } = await import('../reading/reading-analyzer.js');
   const { extractSource } = await import('../reading/extract-source.js');
-  let analyze!: import('../reading/flue-agent.js').ReadingAnalyzer;
+  let analyze!: import('../reading/reading-analyzer.js').ReadingAnalyzer;
   const observed: Array<{ source_text_truncated: boolean; source_passages: Array<{ text: string }> }> = [];
   let extractionCalls = 0;
   const { db, request } = await fixture(t, {
@@ -125,7 +125,7 @@ for (const truncated of [true, false]) test(`ingest and reanalysis send stored t
     },
     analyzer: input => analyze(input)
   });
-  analyze = createFlueReadingAnalyzer(db, { model: 'openai/synthetic', env: { OPENAI_API_KEY: 'synthetic-key' },
+  analyze = createReadingAnalyzer(db, { model: 'openai/synthetic', env: { OPENAI_API_KEY: 'synthetic-key' },
     fetch: async (_url, options) => {
       observed.push(JSON.parse(JSON.parse(String(options?.body)).input));
       const value = { summary: 'A bounded source.', claims: [], relevance: { score: 0.5, themes: [] },

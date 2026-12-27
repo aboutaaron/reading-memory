@@ -101,16 +101,6 @@ export const AnnotationRequestSchema = v.object({
 export type AnnotationRequest = v.InferOutput<typeof AnnotationRequestSchema>;
 
 export type IngestRequest = v.InferOutput<typeof IngestRequestSchema>;
-export type QueryRequest = v.InferOutput<typeof QueryRequestSchema>;
-export type BriefGuideRequest = v.InferOutput<typeof BriefGuideRequestSchema>;
 export type BriefEventsRequest = v.InferOutput<typeof BriefEventsRequestSchema>;
 
-export type Envelope<T> = {
-  ok: boolean;
-  request_id: string | null;
-  data: T | null;
-  error: unknown | null;
-};
-
 export const ReanalyzeRequestSchema = v.strictObject({ request_id: RequestIdSchema });
-export type ReanalyzeRequest = v.InferOutput<typeof ReanalyzeRequestSchema>;

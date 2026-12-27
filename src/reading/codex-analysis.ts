@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
 import type { CodexModel } from './provider-model.js';
 import type { ProviderAnalysisInput } from './passage-evidence.js';
-import type { ProviderResponseMetadata } from './flue-trace.js';
+import type { ProviderResponseMetadata } from './analysis-trace.js';
 import { readingAnalysisJsonSchema } from './analysis-schema.js';
 import { READING_ANALYSIS_INSTRUCTIONS } from './analysis-prompt.js';
 

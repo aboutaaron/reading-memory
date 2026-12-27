@@ -11,7 +11,7 @@ type TraceBase = {
   ts: string;
 };
 
-export type FlueTraceEvent =
+export type AnalysisTraceEvent =
   | (TraceBase & {
       event: 'analysis_start';
       title_chars: number | null;
@@ -43,7 +43,7 @@ export type FlueTraceEvent =
 
 export type ProviderResponseMetadata = { provider: 'openai' | 'anthropic' | 'codex'; output_chars: number; input_tokens: number; output_tokens: number };
 
-export class FlueTraceLogger {
+export class AnalysisTraceLogger {
   private ready: Promise<void> | null = null;
   private pending: Promise<void> = Promise.resolve();
   private warned = false;
@@ -110,7 +110,7 @@ export class FlueTraceLogger {
     };
   }
 
-  private async write(event: FlueTraceEvent) {
+  private async write(event: AnalysisTraceEvent) {
     if (!this.path) return;
     const write = async () => {
       this.ready ??= mkdir(dirname(this.path!), { recursive: true }).then(() => undefined);

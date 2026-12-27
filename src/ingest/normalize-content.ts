@@ -16,6 +16,3 @@ export function normalizeContent(input: string): { text: string; truncated: bool
 
   return { text: redacted, truncated: false, contentHash: sha256(redacted), extractedChars: redacted.length };
 }
-
-// Kept for callers that only need the extracted text.
-export { htmlToText } from './extract-html.js';

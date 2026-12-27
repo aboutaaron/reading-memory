@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reanalyzeStale, parseReanalyzeArgs } from '../../scripts/reanalyze.js';
+import { reanalyzeStale, parseReanalyzeOptions } from '../../scripts/reanalyze.js';
 
 const success = (data: unknown) => new Response(JSON.stringify({ ok: true, data }), { status: 200 });
 
@@ -36,14 +36,13 @@ test('stale maintenance rejects remote endpoints and caps failures without print
   assert.equal(attempts, 4);
   assert.deepEqual(result, { selected: 1, completed: 0, failed: 1 });
   assert.doesNotMatch(JSON.stringify(events), /Sensitive/);
-  assert.equal(parseReanalyzeArgs(['--stale', '--limit', '5']), 5);
-  assert.throws(() => parseReanalyzeArgs(['--stale', '--limit', '0']), /limit/);
-  assert.throws(() => parseReanalyzeArgs(['--limit', '5']), /Usage/);
+  assert.equal(parseReanalyzeOptions(['--stale', '--limit', '5']).limit, 5);
+  assert.throws(() => parseReanalyzeOptions(['--stale', '--limit', '0']), /limit/);
+  assert.throws(() => parseReanalyzeOptions(['--limit', '5']), /Usage/);
 });
 
 test('dry-run only reads bounded stale selection, reports policy reasons, and never mutates', async () => {
   const calls: string[] = [];
-  const { parseReanalyzeOptions } = await import('../../scripts/reanalyze.js');
   const result = await reanalyzeStale({ baseUrl: 'http://127.0.0.1:4727', token: 'test', limit: 1, dryRun: true,
     wait: async () => { assert.fail('preview must not schedule analysis'); },
     report: () => { assert.fail('preview must not report completed analysis'); },

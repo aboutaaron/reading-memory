@@ -14,7 +14,7 @@ export function verifyCodexBinary(binary: string, expected: string | undefined) 
   const key = `${binary}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
   let actual = hashes.get(key);
   if (!actual) { actual = createHash('sha256').update(readFileSync(binary)).digest('hex'); hashes.clear(); hashes.set(key, actual); }
-  if (actual !== expected) throw new Error('Codex binary changed; rerun the tool-isolation verification before enabling analysis.');
+  if (actual !== expected) throw new Error('Codex binary changed; rerun scripts/verify-codex-isolation.mjs and update READING_CODEX_SHA256 before enabling analysis.');
 }
 
 /** Codex currently always injects global AGENTS files, even with project docs off. */

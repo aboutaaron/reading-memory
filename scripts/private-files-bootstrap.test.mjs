@@ -16,8 +16,8 @@ function checkout(t, installed = false) {
   const app = installed ? join(root, 'node_modules', 'reading-memory') : join(root, 'checkout');
   for (const path of [
     'package.json', policyPath, 'scripts/private-files.mjs', 'scripts/backup-sqlite.mjs',
-    'scripts/restore-sqlite.mjs', 'scripts/setup.mjs', 'scripts/run-ledger.mjs',
-    'scripts/lib/env-file.mjs', 'scripts/lib/mcp-config.mjs', 'scripts/lib/run-ledger.mjs'
+    'scripts/restore-sqlite.mjs', 'scripts/setup.mjs',
+    'scripts/lib/env-file.mjs', 'scripts/lib/mcp-config.mjs'
   ]) {
     const destination = join(app, path);
     mkdirSync(dirname(destination), { recursive: true });
@@ -63,14 +63,11 @@ function backupAndRestore({ root, app }) {
   }
 }
 
-test('unbuilt checkout bootstraps setup, status, backup, and restore without dependencies or a TypeScript loader', (t) => {
+test('unbuilt checkout bootstraps setup, backup, and restore without dependencies or a TypeScript loader', (t) => {
   const fixture = checkout(t);
   const { root, app } = fixture;
   const setup = run(app, 'scripts/setup.mjs', ['setup', '--target', 'env', '--env-file', join(root, 'data', 'env'), '--dry-run']);
   assert.match(setup, /Reading Memory setup checked/);
-  const created = JSON.parse(run(app, 'scripts/run-ledger.mjs', ['create', '--root', join(root, 'runs'), '--run-id', 'bootstrap']));
-  const status = JSON.parse(run(app, 'scripts/run-ledger.mjs', ['status', '--run', created.run_dir, '--json']));
-  assert.equal(status.state.run_id, 'bootstrap');
   backupAndRestore(fixture);
   assert.equal(existsSync(join(app, 'dist')), false);
 });

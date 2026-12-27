@@ -1,7 +1,7 @@
 // Helpers for reading and merging the Reading Memory env file.
 //
 // `setup` owns a fixed set of keys (URL, token, host, port, paths). Any other
-// keys in the env file — provider base-URL overrides, custom Flue model
+// keys in the env file — provider base-URL overrides, custom model
 // pinning, anything a user added by hand — must survive a re-run.
 
 export const OWNED_KEYS = Object.freeze([

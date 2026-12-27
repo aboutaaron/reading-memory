@@ -1,6 +1,5 @@
 node_modules/
 dist/
-.tmp/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal

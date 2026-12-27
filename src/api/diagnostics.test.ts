@@ -14,7 +14,7 @@ async function fixture(t: import('node:test').TestContext, options: { fail?: boo
   const dataDir = mkdtempSync(join(tmpdir(), 'reading-diagnostics-'));
   let providerCalls = 0;
   const server = createReadingApi({ host: '127.0.0.1', port: 0, dbPath: ':memory:', authToken: 'test-token',
-    dataDir, backupDir: join(dataDir, 'backups'), flueModel: 'openai/test', flueTracePath: null }, db, {
+    dataDir, backupDir: join(dataDir, 'backups'), model: 'openai/test', tracePath: null }, db, {
     embedder: null, requestLogger: null, analyzer: async () => {
       providerCalls++;
       if (options.fail) throw new ApiError('ANALYSIS_FAILED', 'private-provider-detail', 502, true);

@@ -6,6 +6,8 @@ The macOS counterpart to [`../systemd/`](../systemd/). Use this on macOS to keep
 
 - **`com.aboutaaron.reading-memory.plist`** — `LaunchAgent` definition. Template with `__HOME__`, `__INSTALL_DIR__`, and `__PATH__` placeholders.
 - **`start.sh`** — wrapper script invoked by `launchd`. Sources `~/.reading-api/env` (since `launchd` has no `EnvironmentFile=` equivalent), then `exec`s `npm start`.
+- **`com.aboutaaron.reading-memory-backup.plist`** — `LaunchAgent` definition for the daily backup. Same placeholders. See [Backup timer](#backup-timer).
+- **`backup.sh`** — wrapper script the backup agent invokes. Sources the same env file, then `exec`s `scripts/backup-sqlite.sh`.
 
 ## Install
 

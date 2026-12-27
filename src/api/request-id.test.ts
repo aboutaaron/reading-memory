@@ -11,7 +11,7 @@ async function api(t: TestContext) {
   const db = openMemoryDatabase();
   const server = createReadingApi({
     host: '127.0.0.1', port: 0, dbPath: ':memory:', authToken: 'secret',
-    dataDir: tmpdir(), backupDir: tmpdir(), flueModel: 'test/model', flueTracePath: null
+    dataDir: tmpdir(), backupDir: tmpdir(), model: 'test/model', tracePath: null
   }, db, { analyzer: async () => { throw new Error('Invalid input must not reach analysis'); } });
   t.after(() => new Promise<void>((resolve, reject) => {
     server.close((error) => {

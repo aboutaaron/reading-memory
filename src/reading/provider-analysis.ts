@@ -5,7 +5,7 @@ import { readingAnalysisJsonSchema } from './analysis-schema.js';
 import { READING_ANALYSIS_INSTRUCTIONS } from './analysis-prompt.js';
 import type { ProviderAnalysisInput } from './passage-evidence.js';
 import type { ProviderModel } from './provider-model.js';
-import type { ProviderResponseMetadata } from './flue-trace.js';
+import type { ProviderResponseMetadata } from './analysis-trace.js';
 
 export async function requestReadingAnalysis(model: ProviderModel, input: ProviderAnalysisInput, options: {
   signal?: AbortSignal;

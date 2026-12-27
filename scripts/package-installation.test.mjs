@@ -29,7 +29,6 @@ test('the real npm package boots installed setup and MCP from its shipped compil
     'dist/src/index.js', 'dist/src/mcp/server.js', 'dist/src/db/schema.sql',
     'scripts/setup.mjs', 'scripts/lib/env-file.mjs', 'scripts/lib/mcp-config.mjs',
     'scripts/backup-sqlite.sh', 'scripts/restore-from-backup.sh',
-    'scripts/run-ledger.mjs', 'scripts/lib/run-ledger.mjs',
     '.agents/skills/use-reading-memory/SKILL.md', '.agents/commands/reading:status.md',
     'systemd/reading-memory.service', 'launchd/start.sh', '.env.example', 'tsconfig.json'
   ]) assert.ok(files.has(required), `npm package must contain ${required}`);
@@ -48,9 +47,6 @@ test('the real npm package boots installed setup and MCP from its shipped compil
   assert.match(setup, /Reading Memory setup checked/);
   assert.match(setup, /would copy skill:/);
   assert.match(setup, /would copy command:/);
-  const created = JSON.parse(run('scripts/run-ledger.mjs', ['create', '--root', join(root, 'runs'), '--run-id', 'packed']));
-  const status = JSON.parse(run('scripts/run-ledger.mjs', ['status', '--run', created.run_dir, '--json']));
-  assert.equal(status.state.run_id, 'packed');
 
   // Reuse only real, already-installed production dependencies; do not download
   // packages or copy/manufacture application build output into this installation.

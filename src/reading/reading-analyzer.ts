@@ -2,7 +2,7 @@ import type { Database } from '../db/connection.js';
 import { ApiError } from '../api/errors.js';
 import type { Analysis, Relationship } from './types.js';
 import { canonicalRelationship, findRelationships } from './analyzer.js';
-import { FlueTraceLogger } from './flue-trace.js';
+import { AnalysisTraceLogger } from './analysis-trace.js';
 import { buildReadingContext, type CallerReadingContext, type PriorReadingItem } from './reading-context.js';
 import { type ReadingAnalysis } from './analysis-schema.js';
 import { requestReadingAnalysis } from './provider-analysis.js';
@@ -30,7 +30,7 @@ export type ReadingAnalyzer = (input: ReadingAnalyzerInput) => Promise<Analysis>
 export type AnalyzerHealth = { status: 'ok' | 'unavailable'; warn: boolean };
 
 /** Checks local configuration only. Provider availability is checked by the actual request. */
-export function flueAnalyzerHealth(model = DEFAULT_READING_MODEL, env: NodeJS.ProcessEnv = process.env): AnalyzerHealth {
+export function readingAnalyzerHealth(model = DEFAULT_READING_MODEL, env: NodeJS.ProcessEnv = process.env): AnalyzerHealth {
   try {
     resolveProviderModel(model, env);
     return { status: 'ok', warn: false };
@@ -39,15 +39,14 @@ export function flueAnalyzerHealth(model = DEFAULT_READING_MODEL, env: NodeJS.Pr
   }
 }
 
-// Kept as an import-compatible name for existing service consumers; no Flue runtime remains.
-export function createFlueReadingAnalyzer(db: Database, options: {
+export function createReadingAnalyzer(db: Database, options: {
   model: string;
   tracePath?: string | null;
   env?: NodeJS.ProcessEnv;
   /** SDK transport injection for deterministic tests; never substitutes for validation. */
   fetch?: typeof fetch;
 }): ReadingAnalyzer {
-  const traces = new FlueTraceLogger(options.tracePath);
+  const traces = new AnalysisTraceLogger(options.tracePath);
   return async ({ itemId, title, text, sourceTextTruncated, readerContext, priorItemIds, sessionId, signal }) => {
     const trace = traces.createTrace({ itemId, sessionId: sessionId ?? `analysis:${itemId}`, title, text, model: options.model });
     try {

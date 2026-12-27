@@ -10,17 +10,17 @@ test('derives dataDir from explicit READING_API_DB when data dir is unset', () =
 
   assert.equal(config.dbPath, '/tmp/reading-api-smoke.sqlite');
   assert.equal(config.dataDir, '/tmp');
-  assert.equal(config.flueTracePath, '/tmp/flue-events.jsonl');
-  assert.equal(config.flueModel, 'gpt-5.6-luna');
+  assert.equal(config.tracePath, '/tmp/flue-events.jsonl');
+  assert.equal(config.model, 'gpt-5.6-luna');
 });
 
 test('keeps model selection provider-configurable', () => {
   const config = loadConfig({
     READING_API_TOKEN: 'secret',
-    READING_API_FLUE_MODEL: 'test-provider/test-model'
+    READING_API_MODEL: 'test-provider/test-model'
   } as NodeJS.ProcessEnv);
 
-  assert.equal(config.flueModel, 'test-provider/test-model');
+  assert.equal(config.model, 'test-provider/test-model');
 });
 
 test('rejects non-loopback bind hosts', () => {
@@ -40,7 +40,7 @@ test('allows disabling local analysis trace logging', () => {
     READING_API_FLUE_TRACE_PATH: 'off'
   } as NodeJS.ProcessEnv);
 
-  assert.equal(config.flueTracePath, null);
+  assert.equal(config.tracePath, null);
 });
 
 test('defaults backupDir under home when env is unset', () => {
@@ -58,8 +58,4 @@ test('honors READING_API_BACKUP_DIR override', () => {
   } as NodeJS.ProcessEnv);
 
   assert.equal(config.backupDir, '/var/lib/reading-backups');
-});
-
-test('READING_API_MODEL takes precedence over the legacy model setting', () => {
-  assert.equal(loadConfig({ READING_API_MODEL: 'gpt-5.6-terra', READING_API_FLUE_MODEL: 'gpt-5.6-luna' }).flueModel, 'gpt-5.6-terra');
 });

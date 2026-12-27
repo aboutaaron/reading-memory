@@ -38,7 +38,7 @@ try {
   await request(`/items/${ingest.item_id}`);
   const reopened = openDatabase(join(dir, 'fixture.sqlite'));
   try { assert.equal((reopened.prepare('select count(*) as n from items').get() as { n: number }).n, 1); } finally { reopened.close(); }
-  console.log(JSON.stringify({ durable_sqlite: true, ok: true, model: config.flueModel, ingest: true, replay: true, retrieval: true, item_read: true, elapsed_ms: Date.now() - start, production_writes: 0 }));
+  console.log(JSON.stringify({ durable_sqlite: true, ok: true, model: config.model, ingest: true, replay: true, retrieval: true, item_read: true, elapsed_ms: Date.now() - start, production_writes: 0 }));
 } finally {
   await new Promise<void>(resolve => server.close(() => resolve())); db.close();
   await rm(dir, { recursive: true, force: true });

@@ -16,7 +16,7 @@ test('consent-only URL ingestion fails before provider analysis or FTS indexing'
   const html = '<main><h1>Your privacy</h1><p>We use cookies to personalize content.</p><button>Accept all</button></main>';
   const bytes = new TextEncoder().encode(html);
   const server = createReadingApi({ host: '127.0.0.1', port: 0, dbPath: ':memory:', authToken: 'test-token', dataDir,
-    backupDir: join(dataDir, 'backups'), flueModel: 'test', flueTracePath: null }, db, {
+    backupDir: join(dataDir, 'backups'), model: 'test', tracePath: null }, db, {
     analyzer: async () => { analysisCalls += 1; throw new Error('Analysis must not run'); },
     extractor: (request, signal) => extractSource(request, signal, {
       fetchUrl: async () => ({ bytes, rawBytesHashInput: bytes, mime: 'text/html', finalUrl: 'https://example.com/article' })
@@ -68,7 +68,7 @@ for (const withFailedHistory of [false, true]) {
     }
     const before = db.prepare('SELECT * FROM items ORDER BY id').all();
     const server = createReadingApi({ host: '127.0.0.1', port: 0, dbPath: ':memory:', authToken: 'test-token', dataDir,
-      backupDir: join(dataDir, 'backups'), flueModel: 'test', flueTracePath: null }, db, {
+      backupDir: join(dataDir, 'backups'), model: 'test', tracePath: null }, db, {
       analyzer: async () => { analysisCalls += 1; throw new Error('Analysis must not run'); },
       embedder: { model: 'openai/test', async embed() { embeddingCalls += 1; throw new Error('Embedding must not run'); } },
       extractor: (request, signal) => extractSource(request, signal, {

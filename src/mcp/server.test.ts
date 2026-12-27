@@ -55,7 +55,7 @@ test('stdio MCP lists typed tools and round-trips capture, recall, annotations, 
   t.after(() => db.close());
   const dataDir = directory(t);
   const server = createReadingApi({ host: '127.0.0.1', port: 0, dbPath: ':memory:', authToken: token, dataDir,
-    backupDir: join(dataDir, 'backups'), flueModel: 'test', flueTracePath: null }, db, {
+    backupDir: join(dataDir, 'backups'), model: 'test', tracePath: null }, db, {
     analyzer: async () => ({ summary: 'Cobalt caches require explicit invalidation.', claims: ['Dependencies matter.'],
       relevance: { score: 0.9, themes: ['systems'] }, recommended_action: 'brief', confidence: 0.8,
       reason: 'Useful evidence.', tags: [], relationships: [], model: 'test', analysis_version: 'test' })

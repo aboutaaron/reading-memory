@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { openMemoryDatabase } from '../db/connection.js';
 import { createReadingApi } from './server.js';
 import { extractSource } from '../reading/extract-source.js';
-import type { ReadingAnalyzer } from '../reading/flue-agent.js';
+import type { ReadingAnalyzer } from '../reading/reading-analyzer.js';
 import { LIMITS } from '../config.js';
 
 const analysis = {
@@ -22,7 +22,7 @@ async function fixture(t: import('node:test').TestContext, options: Parameters<t
   const db = openMemoryDatabase();
   const dataDir = mkdtempSync(join(tmpdir(), 'reading-quality-'));
   const server = createReadingApi({ host: '127.0.0.1', port: 0, dbPath: ':memory:', authToken: 'test-token', dataDir,
-    backupDir: join(dataDir, 'backups'), flueModel: 'test', flueTracePath: null }, db,
+    backupDir: join(dataDir, 'backups'), model: 'test', tracePath: null }, db,
     { analyzer: async () => analysis, ...options });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');

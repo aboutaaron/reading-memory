@@ -58,7 +58,7 @@ describe('mergeEnvFile', () => {
       'READING_API_DB=/home/user/.reading-api/reading.sqlite',
       'READING_API_FLUE_TRACE_PATH=/home/user/.reading-api/flue-events.jsonl',
       '',
-      'READING_API_FLUE_MODEL=anthropic/claude-sonnet-4-5',
+      'READING_API_MODEL=anthropic/claude-sonnet-4-5',
       'ANTHROPIC_API_KEY=sk-test-placeholder',
       'ANTHROPIC_BASE_URL=https://your-anthropic-proxy.example.com',
       ''
@@ -66,7 +66,7 @@ describe('mergeEnvFile', () => {
 
     const result = mergeEnvFile(existing, ownedValues);
 
-    assert.ok(result.includes('READING_API_FLUE_MODEL=anthropic/claude-sonnet-4-5'));
+    assert.ok(result.includes('READING_API_MODEL=anthropic/claude-sonnet-4-5'));
     assert.ok(result.includes('ANTHROPIC_API_KEY=sk-test-placeholder'));
     assert.ok(result.includes('ANTHROPIC_BASE_URL=https://your-anthropic-proxy.example.com'));
     assert.ok(result.includes(`READING_API_TOKEN=${ownedValues.READING_API_TOKEN}`));

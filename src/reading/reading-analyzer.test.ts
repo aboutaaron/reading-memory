@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openMemoryDatabase } from '../db/connection.js';
-import { createFlueReadingAnalyzer, flueAnalyzerHealth, normalizeAnalysis, READING_ANALYSIS_VERSION } from './flue-agent.js';
+import { createReadingAnalyzer, readingAnalyzerHealth, normalizeAnalysis, READING_ANALYSIS_VERSION } from './reading-analyzer.js';
 import { DEFAULT_READING_MODEL, resolveProviderModel } from './provider-model.js';
 import type { PriorReadingItem } from './reading-context.js';
 
@@ -26,12 +26,12 @@ function openaiResponse(value: unknown, overrides: Record<string, unknown> = {})
 }
 
 test('analysis health fails closed on missing key, unsupported provider, malformed ID, or invalid base URL', () => {
-  assert.deepEqual(flueAnalyzerHealth(DEFAULT_READING_MODEL, testEnv), { status: 'ok', warn: false });
+  assert.deepEqual(readingAnalyzerHealth(DEFAULT_READING_MODEL, testEnv), { status: 'ok', warn: false });
   for (const [model, env] of [
     [DEFAULT_READING_MODEL, {}], ['unknown/test', testEnv], ['openai/', testEnv], ['gpt 5', testEnv],
     [DEFAULT_READING_MODEL, { ...testEnv, OPENAI_BASE_URL: 'file:///tmp' }],
     [DEFAULT_READING_MODEL, { ...testEnv, OPENAI_BASE_URL: 'https://user:secret@provider.test' }]
-  ] as const) assert.deepEqual(flueAnalyzerHealth(model, env), { status: 'unavailable', warn: true });
+  ] as const) assert.deepEqual(readingAnalyzerHealth(model, env), { status: 'unavailable', warn: true });
 });
 
 test('concrete default and legacy prefix resolve without a framework alias table', () => {
@@ -69,7 +69,7 @@ test('OpenAI SDK sends one strict structured request and persists no conversatio
     return openaiResponse(validResult);
   };
   try {
-    const analyze = createFlueReadingAnalyzer(db, { model: DEFAULT_READING_MODEL,
+    const analyze = createReadingAnalyzer(db, { model: DEFAULT_READING_MODEL,
       env: { ...testEnv, OPENAI_BASE_URL: 'http://proxy.test/v1' }, fetch: transport });
     const result = await analyze(input);
     assert.equal(result.analysis_version, READING_ANALYSIS_VERSION);
@@ -96,7 +96,7 @@ test('Anthropic SDK uses one forced output tool through the selected proxy', asy
       usage: { input_tokens: 100, output_tokens: 80 } });
   };
   try {
-    const result = await createFlueReadingAnalyzer(db, { model: 'anthropic/claude-sonnet-4-5',
+    const result = await createReadingAnalyzer(db, { model: 'anthropic/claude-sonnet-4-5',
       env: { ...testEnv, ANTHROPIC_BASE_URL: 'http://anthropic.test' }, fetch: transport })(input);
     assert.equal(result.model, 'anthropic/claude-sonnet-4-5'); assert.equal(calls, 1);
   } finally { db.close(); }
@@ -113,7 +113,7 @@ test('invalid, refused, incomplete, empty, and HTTP error responses fail once wi
   for (const respond of responses) {
     const db = openMemoryDatabase(); let calls = 0;
     try {
-      const analyze = createFlueReadingAnalyzer(db, { model: DEFAULT_READING_MODEL, env: testEnv,
+      const analyze = createReadingAnalyzer(db, { model: DEFAULT_READING_MODEL, env: testEnv,
         fetch: async () => { calls++; return respond(); } });
       await assert.rejects(analyze(input), /Reading analysis failed/);
       assert.equal(calls, 1);
@@ -134,7 +134,7 @@ test('Anthropic rejects truncated, missing, unexpected, duplicate, or invalid st
   try {
     for (const response of cases) {
       let calls = 0;
-      const analyze = createFlueReadingAnalyzer(db, { model: 'anthropic/claude-sonnet-4-5', env: testEnv,
+      const analyze = createReadingAnalyzer(db, { model: 'anthropic/claude-sonnet-4-5', env: testEnv,
         fetch: async () => { calls++; return Response.json({ id: 'msg-test', type: 'message', role: 'assistant',
           model: 'claude-sonnet-4-5', usage: { input_tokens: 100, output_tokens: 80 }, ...response }); } });
       await assert.rejects(analyze(input), /Reading analysis failed/);
@@ -147,7 +147,7 @@ test('missing credentials and unsupported providers fail before any provider req
   const db = openMemoryDatabase(); let calls = 0;
   try {
     for (const [model, env] of [[DEFAULT_READING_MODEL, {}], ['unknown/model', testEnv]] as const) {
-      const analyze = createFlueReadingAnalyzer(db, { model, env,
+      const analyze = createReadingAnalyzer(db, { model, env,
         fetch: async () => { calls++; return openaiResponse(validResult); } });
       await assert.rejects(analyze(input), /Reading analysis failed/);
     }
@@ -158,7 +158,7 @@ test('missing credentials and unsupported providers fail before any provider req
 test('analyzer rejects already-aborted calls before transport and propagates an in-flight abort', async () => {
   const db = openMemoryDatabase(); let calls = 0;
   let started!: () => void; const waiting = new Promise<void>((resolve) => { started = resolve; });
-  const analyze = createFlueReadingAnalyzer(db, { model: DEFAULT_READING_MODEL, env: testEnv,
+  const analyze = createReadingAnalyzer(db, { model: DEFAULT_READING_MODEL, env: testEnv,
     fetch: async (_url, options) => {
       calls++; started();
       return new Promise<Response>((_resolve, reject) => {
@@ -183,7 +183,7 @@ test('trace records only safe metadata on success, validation failure, and provi
   const tracePath = join(tmp, 'flue-events.jsonl');
   const privateText = 'PRIVATE SOURCE TEXT'; const privateTitle = 'PRIVATE TITLE'; const privateModelText = 'PRIVATE MODEL ECHO';
   try {
-    const analyze = (fetch: typeof globalThis.fetch) => createFlueReadingAnalyzer(db, { model: DEFAULT_READING_MODEL,
+    const analyze = (fetch: typeof globalThis.fetch) => createReadingAnalyzer(db, { model: DEFAULT_READING_MODEL,
       env: testEnv, tracePath, fetch })({ ...input, title: privateTitle, text: privateText });
     await analyze(async () => openaiResponse({ ...validResult, relevance: { score: 0.7, themes: [privateModelText] } }));
     await assert.rejects(analyze(async () => openaiResponse({ summary: privateModelText })), /Reading analysis failed/);
@@ -202,7 +202,7 @@ test('trace write failures do not prevent a successful analysis', async () => {
   const db = openMemoryDatabase(); const tmp = await mkdtemp(join(tmpdir(), 'reading-api-traces-'));
   const blocker = join(tmp, 'blocker'); await writeFile(blocker, 'blocker');
   try {
-    const analyze = createFlueReadingAnalyzer(db, { model: DEFAULT_READING_MODEL, env: testEnv,
+    const analyze = createReadingAnalyzer(db, { model: DEFAULT_READING_MODEL, env: testEnv,
       tracePath: join(blocker, 'events.jsonl'), fetch: async () => openaiResponse(validResult) });
     assert.equal((await analyze(input)).recommended_action, 'brief');
   } finally { db.close(); await rm(tmp, { recursive: true, force: true }); }
@@ -299,7 +299,7 @@ test('SDK receives prior source passages and attributed reader context before mo
     })) });
   };
   try {
-    const analyze = createFlueReadingAnalyzer(db, { model: 'gpt-5.6-luna', env: testEnv, fetch: transport });
+    const analyze = createReadingAnalyzer(db, { model: 'gpt-5.6-luna', env: testEnv, fetch: transport });
     const result = await analyze({
       itemId: 'current', title: 'Cache versions', text: 'Check the cache version before reuse.',
       readerContext: { source_context: 'user_shared_link', ingest_reason: 'Investigating cache invalidation.' }

@@ -3,12 +3,12 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FlueTraceLogger } from './flue-trace.js';
+import { AnalysisTraceLogger } from './analysis-trace.js';
 
 test('provider metadata is copied from a whitelist and error identifiers are hashed', async () => {
   const root = await mkdtemp(join(tmpdir(), 'reading-memory-provider-trace-'));
   const path = join(root, 'events.jsonl');
-  const trace = new FlueTraceLogger(path).createTrace({ itemId: 'item', sessionId: 'session', title: null,
+  const trace = new AnalysisTraceLogger(path).createTrace({ itemId: 'item', sessionId: 'session', title: null,
     text: 'PRIVATE SOURCE', model: 'test/model' });
   try {
     trace.onResponse({ provider: 'openai', output_chars: 100, input_tokens: 50, output_tokens: 25,
@@ -27,7 +27,7 @@ test('provider metadata is copied from a whitelist and error identifiers are has
 test('each provider keeps its own name in the trace, and an unlisted one is not written', async () => {
   const root = await mkdtemp(join(tmpdir(), 'reading-memory-provider-trace-'));
   const path = join(root, 'events.jsonl');
-  const trace = new FlueTraceLogger(path).createTrace({ itemId: 'item', sessionId: 'session', title: null,
+  const trace = new AnalysisTraceLogger(path).createTrace({ itemId: 'item', sessionId: 'session', title: null,
     text: 'source', model: 'test/model' });
   try {
     for (const provider of ['openai', 'anthropic', 'codex', 'PRIVATE']) {

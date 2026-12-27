@@ -18,12 +18,12 @@ import { AnnotationRequestSchema, BriefEventsRequestSchema, BriefGuideRequestSch
 import { ItemStore } from '../reading/item-store.js';
 import {
   READING_ANALYSIS_VERSION,
-  createFlueReadingAnalyzer,
-  flueAnalyzerHealth,
+  createReadingAnalyzer,
+  readingAnalyzerHealth,
   type AnalyzerHealth,
   type ReadingAnalyzer,
   type ReadingAnalyzerInput
-} from '../reading/flue-agent.js';
+} from '../reading/reading-analyzer.js';
 import { extractSource, payloadHash } from '../reading/extract-source.js';
 import { PDF_PARSE_LIMITS } from '../ingest/extract-pdf.js';
 import { briefGuide } from '../reading/brief-guide.js';
@@ -44,11 +44,11 @@ export function createReadingApi(
   const annotations = new ReaderAnnotationStore(db);
   const extractor = options.extractor ?? extractSource;
   const embedder = options.embedder === undefined ? createEmbeddingProvider(config.embeddingModel) : options.embedder;
-  const baseAnalyzer = options.analyzer ?? createFlueReadingAnalyzer(db, { model: config.flueModel, tracePath: config.flueTracePath });
+  const baseAnalyzer = options.analyzer ?? createReadingAnalyzer(db, { model: config.model, tracePath: config.tracePath });
   const analyzer = createEmbeddingReadingAnalyzer(db, baseAnalyzer, embedder);
   const analyzerHealth = options.analyzerHealth ?? (options.analyzer
     ? () => ({ status: 'ok' as const, warn: false })
-    : () => flueAnalyzerHealth(config.flueModel));
+    : () => readingAnalyzerHealth(config.model));
 
   const requestLogger = options.requestLogger === undefined
     ? (outcome: Parameters<RequestOutcomeLogger>[0]) => console.log(JSON.stringify(outcome))
@@ -84,7 +84,7 @@ export function createReadingApi(
       if (req.method === 'GET' && url.pathname === '/diagnostics') {
         limiter.check(principal, 'query');
         if (url.searchParams.size > 0) throw new ApiError('BAD_REQUEST', 'Diagnostics does not accept query parameters', 400);
-        const data = { analysis: analysisFreshness(db, READING_ANALYSIS_VERSION, config.flueModel),
+        const data = { analysis: analysisFreshness(db, READING_ANALYSIS_VERSION, config.model),
           graph: graphDiagnostics(db), embeddings: embeddingHealth(db, embedder?.model ?? null) };
         return send(res, 200, { ok: true, request_id: requestId, data, error: null });
       }
@@ -165,7 +165,7 @@ export function createReadingApi(
           || [...url.searchParams.keys()].some((key) => !['stale', 'limit'].includes(key))) {
           throw new ApiError('BAD_REQUEST', 'Use stale=true or status=failed with an optional limit from 1 to 100; offset applies only to failed items', 400);
         }
-        const data = listStaleItems(db, READING_ANALYSIS_VERSION, config.flueModel, limit);
+        const data = listStaleItems(db, READING_ANALYSIS_VERSION, config.model, limit);
         return send(res, 200, { ok: true, request_id: requestId, data, error: null });
       }
 
@@ -352,7 +352,7 @@ function health(db: Database, config: AppConfig, analyzer: AnalyzerHealth) {
     ready,
     db: 'ok',
     analyzer,
-    analysis: analysisFreshness(db, READING_ANALYSIS_VERSION, config.flueModel),
+    analysis: analysisFreshness(db, READING_ANALYSIS_VERSION, config.model),
     disk: { free_bytes: freeBytes, warn: freeBytes < LIMITS.warnDiskFreeBytes },
     backup: backupHealth(config)
   };

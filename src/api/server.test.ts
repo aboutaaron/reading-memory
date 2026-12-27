@@ -19,8 +19,8 @@ function testConfig(dataDir: string, overrides: Partial<AppConfig> = {}): AppCon
     authToken: 'secret',
     dataDir,
     backupDir: join(dataDir, 'backups'),
-    flueModel: 'test/model',
-    flueTracePath: null,
+    model: 'test/model',
+    tracePath: null,
     ...overrides
   };
 }

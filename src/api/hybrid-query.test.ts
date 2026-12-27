@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createReadingApi } from './server.js';
 import { LIMITS } from '../config.js';
-import type { ReadingAnalyzerInput } from '../reading/flue-agent.js';
+import type { ReadingAnalyzerInput } from '../reading/reading-analyzer.js';
 import { openMemoryDatabase } from '../db/connection.js';
 import { createEmbeddingProvider } from '../reading/embedding-provider.js';
 import { type Embedder } from '../reading/embeddings.js';
@@ -25,7 +25,7 @@ async function fixture(t: import('node:test').TestContext, embedder: Embedder | 
   const priorIds: string[][] = [];
   const analysisInputs: ReadingAnalyzerInput[] = [];
   const server = createReadingApi({ host: '127.0.0.1', port: 0, dbPath: ':memory:', authToken: 'test-token', dataDir,
-    backupDir: join(dataDir, 'backups'), flueModel: 'test', flueTracePath: null }, db, {
+    backupDir: join(dataDir, 'backups'), model: 'test', tracePath: null }, db, {
       embedder, analyzer: async input => { priorIds.push(input.priorItemIds ?? []); analysisInputs.push(input); return analysis; }
     });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');

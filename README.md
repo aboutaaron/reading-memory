@@ -36,7 +36,7 @@ Re-running `setup` is safe. The command preserves the existing bearer token and 
 
 ### Model and provider configuration
 
-The default provider model ID is `gpt-5.6-luna`. Set `OPENAI_API_KEY` in the service environment. Use `READING_API_MODEL=anthropic/claude-sonnet-4-5` with `ANTHROPIC_API_KEY` to select Anthropic. `READING_API_FLUE_MODEL` remains a fallback alias for existing installations; `READING_API_MODEL` takes precedence. An `openai/` prefix is accepted but removed before the SDK request.
+The default provider model ID is `gpt-5.6-luna`. Set `OPENAI_API_KEY` in the service environment. Use `READING_API_MODEL=anthropic/claude-sonnet-4-5` with `ANTHROPIC_API_KEY` to select Anthropic. An `openai/` prefix is accepted but removed before the SDK request.
 
 Only OpenAI and Anthropic are supported. Other former Flue provider names must be changed to one of these providers or an API-compatible gateway. Configure the SDK's complete API base URL, including `/v1` for OpenAI:
 

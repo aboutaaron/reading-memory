@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openMemoryDatabase } from '../db/connection.js';
 import { LIMITS } from '../config.js';
-import { normalizeAnalysis } from './flue-agent.js';
+import { normalizeAnalysis } from './reading-analyzer.js';
 import { prepareProviderAnalysisInput, resolveProviderAnalysisOutput, type RawProviderAnalysisInput } from './passage-evidence.js';
 
 const raw: RawProviderAnalysisInput = {

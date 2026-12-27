@@ -14,7 +14,7 @@ import { requestRoute, type RequestOutcome } from './request-outcomes.js';
 async function fixture(logger: ((event: RequestOutcome) => void) | null, token = 'PRIVATE_BEARER') {
   const db = openMemoryDatabase(); const directory = mkdtempSync(join(tmpdir(), 'reading-outcomes-'));
   const server = createReadingApi({ host: '127.0.0.1', port: 0, dbPath: ':memory:', authToken: token,
-    dataDir: directory, backupDir: directory, flueModel: 'test/model', flueTracePath: null }, db, {
+    dataDir: directory, backupDir: directory, model: 'test/model', tracePath: null }, db, {
     requestLogger: logger,
     analyzer: async () => { throw new ApiError('PRIVATE_ERROR_CODE' as never, 'PRIVATE_ERROR_MESSAGE', 502); }
   });

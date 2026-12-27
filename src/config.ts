@@ -25,9 +25,9 @@ export type AppConfig = {
   authToken: string;
   dataDir: string;
   backupDir: string;
-  flueModel: string;
+  model: string;
   embeddingModel?: string;
-  flueTracePath: string | null;
+  tracePath: string | null;
 };
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
@@ -48,8 +48,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     dataDir,
     backupDir: env.READING_API_BACKUP_DIR ?? join(homedir(), 'backups', 'reading-memory'),
     embeddingModel: env.READING_API_EMBEDDING_MODEL ?? 'off',
-    flueModel: env.READING_API_MODEL ?? env.READING_API_FLUE_MODEL ?? DEFAULT_READING_MODEL,
-    flueTracePath: env.READING_API_FLUE_TRACE_PATH === 'off'
+    model: env.READING_API_MODEL ?? DEFAULT_READING_MODEL,
+    tracePath: env.READING_API_FLUE_TRACE_PATH === 'off'
       ? null
       : env.READING_API_FLUE_TRACE_PATH ?? join(dataDir, 'flue-events.jsonl')
   };

@@ -1,4 +1,4 @@
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DEFAULT_READING_MODEL } from './reading/provider-model.js';
 
@@ -54,5 +54,3 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       : env.READING_API_FLUE_TRACE_PATH ?? join(dataDir, 'flue-events.jsonl')
   };
 }
-
-export const TEST_DB_PATH = join(tmpdir(), `reading-api-${process.pid}.sqlite`);

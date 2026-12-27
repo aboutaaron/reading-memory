@@ -83,11 +83,6 @@ export function parseReanalyzeOptions(args: string[]) {
   return { limit, dryRun: modeFlags[0] === '--dry-run' };
 }
 
-/** Kept for callers that only consume the historical numeric limit. */
-export function parseReanalyzeArgs(args: string[]) {
-  return parseReanalyzeOptions(args).limit;
-}
-
 // Compare real paths: Node resolves symlinks in import.meta.url but not in argv.
 if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {

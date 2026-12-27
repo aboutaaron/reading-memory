@@ -22,7 +22,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "node --enable-source-maps dist/src/index.js",
-    "build": "tsc -p tsconfig.json && mkdir -p dist/src/db && cp src/db/schema.sql dist/src/db/schema.sql && cp src/ingest/pdf-worker.mjs dist/src/ingest/pdf-worker.mjs && rm -rf dist/.agents && cp -R .agents dist/.agents",
+    "build": "tsc -p tsconfig.json && mkdir -p dist/src/db && cp src/db/schema.sql dist/src/db/schema.sql && cp src/ingest/pdf-worker.mjs dist/src/ingest/pdf-worker.mjs",
     "test": "node --test --import tsx 'src/**/*.test.ts' 'scripts/**/*.test.mjs'",
     "eval:reading": "node --import tsx src/evals/reading-memory-eval.ts",
     "eval:answer-sources": "node --import tsx src/evals/answer-source-eval.ts",
@@ -50,7 +50,6 @@
   },
   "devDependencies": {
     "@types/node": "^22.15.3",
-    "@types/pdf-parse": "^1.1.4",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3"
   },

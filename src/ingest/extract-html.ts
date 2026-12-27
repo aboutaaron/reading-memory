@@ -330,7 +330,3 @@ export function extractHtml(html: string, url = 'https://reading-memory.invalid/
     titleSource: structuredText ? structuredText.title ? 'article' : null : fallbackTitle ? 'document' : null
   };
 }
-
-export function htmlToText(html: string): string {
-  return extractHtml(html).text;
-}
